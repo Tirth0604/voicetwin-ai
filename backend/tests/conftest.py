@@ -35,7 +35,8 @@ async def clean_state():
     from app.database.session import engine
     await get_redis().flushdb()
     async with engine.begin() as conn:
-        await conn.execute(text("TRUNCATE users, audit_logs RESTART IDENTITY CASCADE"))
+        await conn.execute(text(
+            "TRUNCATE users, audit_logs, consent_records RESTART IDENTITY CASCADE"))
     yield
 
 
