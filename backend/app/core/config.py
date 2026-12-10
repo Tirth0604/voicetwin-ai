@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     master_key: SecretStr = Field(..., min_length=40)
     storage_dir: str = "./data/storage"
     cors_origins: list[str] = ["http://localhost:3000"]
+    # TTS engine workers (separate processes); token is shared secret between api and workers
+    tts_workers: dict[str, str] = {"chatterbox-turbo": "http://localhost:8101",
+                                   "qwen3-tts": "http://localhost:8102"}
+    worker_token: SecretStr = SecretStr("")
+    default_tts_engine: str = "qwen3-tts"
 
 
 @lru_cache
