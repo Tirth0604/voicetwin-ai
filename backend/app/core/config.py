@@ -22,7 +22,9 @@ class Settings(BaseSettings):
     tts_workers: dict[str, str] = {"chatterbox-turbo": "http://localhost:8101",
                                    "qwen3-tts": "http://localhost:8102"}
     worker_token: SecretStr = SecretStr("")
-    default_tts_engine: str = "qwen3-tts"
+    default_tts_engine: str = "qwen3-tts"  # best similarity (docs/tts-selection.md)
+    live_tts_engine_cpu: str = "chatterbox-turbo"  # 2.6x faster on CPU for live turns
+    has_gpu: bool = False
     # provider keys are read without the VT_ prefix so the usual names work
     groq_api_key: SecretStr = Field(SecretStr(""), validation_alias="GROQ_API_KEY")
     deepgram_api_key: SecretStr = Field(SecretStr(""), validation_alias="DEEPGRAM_API_KEY")

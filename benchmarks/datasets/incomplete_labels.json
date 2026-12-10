@@ -1,0 +1,12 @@
+[
+ ["So what I wanted to ask is", false],
+ ["Can you tell me about the", false],
+ ["How did you handle the database and", false],
+ ["What was your role in the um", false],
+ ["Tell me about your experience with", false],
+ ["Why did you choose", true],
+ ["What is your experience with Python", true],
+ ["How would you design a cache", true],
+ ["Tell me about yourself", true],
+ ["Describe your last project because", false]
+]

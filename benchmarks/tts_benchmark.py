@@ -9,7 +9,6 @@ usage: python benchmarks/tts_benchmark.py [--engines chatterbox-turbo,qwen3-tts]
 import argparse
 import base64
 import datetime as dt
-import io
 import json
 import platform
 import statistics as st

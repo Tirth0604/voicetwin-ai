@@ -29,7 +29,8 @@ dependencies = [
   "scipy>=1.11",
   "httpx>=0.28",
   "faster-whisper>=1.1",
-  "jiwer>=3.0",
+    "num2words>=0.5",
+    "jiwer>=3.0",
   "sentence-transformers>=3.0",
   "pypdf>=5.0",
   "python-docx>=1.1",
@@ -44,12 +45,15 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 
 [tool.ruff]
-line-length = 100
+line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 ignore = ["B008"]  # FastAPI Depends() in defaults is the framework idiom
+
+[tool.ruff.lint.per-file-ignores]
+"alembic/**" = ["E402", "E501"]  # generated migrations; env.py must set sys.path first
 
 [build-system]
 requires = ["setuptools>=75"]

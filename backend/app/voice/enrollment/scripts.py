@@ -48,3 +48,10 @@ CONSENT_STATEMENT_V1 = (
     "model of my voice for my own use. I understand synthetic audio must be disclosed as "
     "AI-generated when used with other people, and that I can delete my voice data at any time."
 )
+
+REPRESENTATIVE_STATEMENT_V1 = (
+    "I authorize VoiceTwin AI to answer approved questions in conversations using a synthetic "
+    "version of my voice. I understand it will always announce that it is an AI, will not make "
+    "commitments, payments or share private information on my behalf, and that I can take over "
+    "or stop it at any time."
+)

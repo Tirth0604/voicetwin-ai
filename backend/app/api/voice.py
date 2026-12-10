@@ -27,11 +27,17 @@ from app.security.crypto import decrypt, encrypt, unwrap_data_key
 from app.storage import encrypted as store
 from app.voice import analysis_service as va
 from app.voice.embeddings import ecapa
-from app.voice.enrollment.scripts import CONSENT_STATEMENT_V1, LEVELS, SCRIPTS
+from app.voice.enrollment.scripts import (
+    CONSENT_STATEMENT_V1,
+    LEVELS,
+    REPRESENTATIVE_STATEMENT_V1,
+    SCRIPTS,
+)
 
 router = APIRouter(prefix="/voice", tags=["voice"])
 MAX_UPLOAD = 50 * 1024 * 1024
-STATEMENTS = {("voice_enrollment", "v1"): CONSENT_STATEMENT_V1}
+STATEMENTS = {("voice_enrollment", "v1"): CONSENT_STATEMENT_V1,
+              ("representative_mode", "v1"): REPRESENTATIVE_STATEMENT_V1}
 
 
 @router.get("/scripts")
@@ -41,8 +47,18 @@ async def scripts(language: str | None = None) -> dict:
 
 
 @router.get("/consent/statement")
-async def consent_statement() -> dict:
-    return {"kind": "voice_enrollment", "version": "v1", "text": CONSENT_STATEMENT_V1}
+async def consent_statement(kind: str = "voice_enrollment") -> dict:
+    text = STATEMENTS.get((kind, "v1"))
+    if text is None:
+        raise HTTPException(404, "Unknown consent kind")
+    return {"kind": kind, "version": "v1", "text": text}
+
+
+@router.get("/consent", response_model=list[ConsentOut])
+async def list_consents(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    rows = (await db.scalars(select(ConsentRecord).where(ConsentRecord.user_id == user.id)
+                             .order_by(ConsentRecord.granted_at))).all()
+    return [ConsentOut.model_validate(r, from_attributes=True) for r in rows]
 
 
 @router.post("/consent", response_model=ConsentOut, status_code=201)
@@ -272,3 +288,62 @@ async def delete_sample(sample_id: uuid.UUID, user: User = Depends(current_user)
     for k in keys:
         if k:
             store.delete(k)
+
+
+# ---- owner verification: live phrase + voice match -------------------------------------
+VERIFY_WORDS = ["amber", "river", "seven", "planet", "violet", "copper", "garden", "falcon",
+                "silver", "orange", "winter", "harbor", "mango", "thunder", "pencil", "rocket"]
+
+
+@router.post("/profiles/{profile_id}/verify/challenge")
+async def verify_challenge(profile_id: uuid.UUID, user: User = Depends(current_user),
+                           db: AsyncSession = Depends(get_db)) -> dict:
+    import secrets
+
+    from app.core.redis import get_redis
+    await _owned(db, VoiceProfile, profile_id, user)
+    words = [secrets.choice(VERIFY_WORDS) for _ in range(4)]
+    phrase = f"My voice, my consent: {' '.join(words)}."
+    await get_redis().set(f"verify:{profile_id}", phrase, ex=300)
+    return {"phrase": phrase, "expires_s": 300}
+
+
+@router.post("/profiles/{profile_id}/verify")
+async def verify_owner(profile_id: uuid.UUID, file: UploadFile = File(...),
+                       user: User = Depends(current_user),
+                       db: AsyncSession = Depends(get_db)) -> dict:
+    """Passes only if the fresh recording says the random phrase (liveness: a replayed old
+    recording can't) AND matches the enrolled voice (ECAPA)."""
+    import difflib
+    import re
+
+    from app.core.redis import get_redis
+    from app.stt import router as stt
+    p = await _owned(db, VoiceProfile, profile_id, user)
+    phrase = await get_redis().getdel(f"verify:{profile_id}")
+    if not phrase:
+        raise HTTPException(409, "Request a new challenge phrase first")
+    try:
+        audio = await run_in_threadpool(audio_io.decode, await file.read(MAX_UPLOAD), 16000)
+    except audio_io.AudioDecodeError as e:
+        raise HTTPException(415, str(e)) from None
+    tr = await stt.transcribe(audio, "en")
+    norm = lambda t: re.sub(r"[^a-z ]", "", t.lower()).split()  # noqa: E731
+    text_score = difflib.SequenceMatcher(None, norm(phrase), norm(tr.text)).ratio()
+    dk = unwrap_data_key(user.wrapped_data_key)
+    others = [ecapa.from_bytes(decrypt(dk, e, b"spk-emb")) for e in (await db.scalars(
+        select(SpeakerEmbedding.encrypted_vector).join(VoiceSample,
+                                                      SpeakerEmbedding.sample_id == VoiceSample.id)
+        .where(SpeakerEmbedding.profile_id == p.id, VoiceSample.status == "accepted"))).all()]
+    if not others:
+        raise HTTPException(409, "Enroll accepted samples before verifying")
+    emb = await run_in_threadpool(ecapa.embed, audio)
+    voice_score = va.speaker_check(emb, others)
+    ok = text_score >= 0.75 and voice_score >= va.SAME_SPEAKER_MIN
+    if ok:
+        p.owner_verified = True
+    audit(db, "voice_profile.verify", user.id, str(p.id),
+          {"ok": ok, "text_score": round(text_score, 3), "voice_score": round(voice_score, 3)})
+    await db.commit()
+    return {"verified": ok, "text_score": round(text_score, 3),
+            "voice_score": round(voice_score, 3), "heard": tr.text}
