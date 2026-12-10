@@ -151,7 +151,7 @@ class Session(Base):
     config: Mapped[dict | None] = mapped_column(JSON)
     started_at: Mapped[datetime] = _ts()
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    cost_usd: Mapped[float] = mapped_column(Numeric(12, 6), default=0, nullable=False)
+    cost_usd: Mapped[float] = mapped_column(Numeric(14, 8), default=0, nullable=False)
 
 
 class Conversation(Base):
@@ -237,7 +237,7 @@ class ApiUsageRecord(Base):
     cached_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     audio_seconds: Mapped[float] = mapped_column(Float, default=0, nullable=False)
     characters: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    cost_usd: Mapped[float] = mapped_column(Numeric(12, 6), default=0, nullable=False)
+    cost_usd: Mapped[float] = mapped_column(Numeric(14, 8), default=0, nullable=False)
     created_at: Mapped[datetime] = _ts()
     __table_args__ = (Index("ix_usage_user_created", "user_id", "created_at"),)
 

@@ -28,6 +28,9 @@ dependencies = [
   "speechbrain>=1.0,<2",
   "scipy>=1.11",
   "httpx>=0.28",
+  "faster-whisper>=1.1",
+  "jiwer>=3.0",
+  "sentence-transformers>=3.0",
 ]
 
 [project.optional-dependencies]

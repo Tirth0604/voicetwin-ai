@@ -5,7 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_prefix="VT_", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="VT_", extra="ignore",
+                                      populate_by_name=True)
 
     env: str = "dev"
     database_url: str = "postgresql+asyncpg://voicetwin:voicetwin@localhost:5432/voicetwin"
@@ -22,6 +23,26 @@ class Settings(BaseSettings):
                                    "qwen3-tts": "http://localhost:8102"}
     worker_token: SecretStr = SecretStr("")
     default_tts_engine: str = "qwen3-tts"
+    # provider keys are read without the VT_ prefix so the usual names work
+    groq_api_key: SecretStr = Field(SecretStr(""), validation_alias="GROQ_API_KEY")
+    deepgram_api_key: SecretStr = Field(SecretStr(""), validation_alias="DEEPGRAM_API_KEY")
+    ollama_url: str = "http://localhost:11434/v1"
+    ollama_model: str = "qwen3:4b"
+    llm_simple: str = "groq:openai/gpt-oss-20b"
+    llm_complex: str = "groq:openai/gpt-oss-120b"
+    llm_fallbacks: list[str] = ["groq:openai/gpt-oss-20b", "ollama"]
+    llm_timeout_s: float = 20
+    llm_requests_per_min: int = 30
+    semantic_cache_threshold: float = 0.93
+    stt_order: list[str] = ["groq", "local"]  # first available wins, next is the fallback
+    local_whisper_model: str = "small"
+    # prices (USD) verified 2026-12-10 on console.groq.com/docs/models; editable per deployment
+    prices: dict[str, dict[str, float]] = {
+        "groq:whisper-large-v3-turbo": {"per_audio_hour": 0.04},
+        "groq:whisper-large-v3": {"per_audio_hour": 0.111},
+        "groq:openai/gpt-oss-20b": {"in_per_m": 0.17, "out_per_m": 0.36},
+        "groq:openai/gpt-oss-120b": {"in_per_m": 0.33, "out_per_m": 0.71},
+    }
 
 
 @lru_cache

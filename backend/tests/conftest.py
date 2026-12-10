@@ -5,6 +5,7 @@ from pathlib import Path
 
 os.environ.setdefault("VT_DATABASE_URL",
                       "postgresql+asyncpg://voicetwin:voicetwin@localhost:5432/voicetwin_test")
+os.environ.setdefault("VT_ENV", "test")
 os.environ.setdefault("VT_REDIS_URL", "redis://localhost:6379/15")
 os.environ.setdefault("VT_JWT_SECRET", "test-jwt-secret-0123456789abcdef-0123456789")
 os.environ.setdefault("VT_MASTER_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
@@ -33,10 +34,12 @@ async def clean_state():
 
     from app.core.redis import get_redis
     from app.database.session import engine
+    get_redis.cache_clear()  # redis connections are loop-bound; fresh client per test
     await get_redis().flushdb()
     async with engine.begin() as conn:
         await conn.execute(text(
-            "TRUNCATE users, audit_logs, consent_records RESTART IDENTITY CASCADE"))
+            "TRUNCATE users, audit_logs, consent_records, api_usage_records "
+            "RESTART IDENTITY CASCADE"))
     yield
 
 
