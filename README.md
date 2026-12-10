@@ -1,0 +1,23 @@
+# VoiceTwin AI
+
+Personalized, consent-gated real-time voice agent. See [docs/architecture.md](docs/architecture.md)
+for the design, verified providers and per-phase acceptance criteria.
+
+## Status
+| Phase | State |
+|---|---|
+| 1 Requirements, hardware, architecture | done |
+| 2 Backend foundation, DB, auth | done — 13 tests pass against real Postgres 16 + pgvector and Redis 7 |
+| 3–15 | not started |
+
+## Run (development)
+```bash
+cp .env.example .env   # fill VT_JWT_SECRET and VT_MASTER_KEY
+docker compose up --build
+curl localhost:8000/health
+```
+
+## Tests
+```bash
+cd backend && pip install -e ".[dev]" && pytest -q   # needs Postgres (db voicetwin_test) and Redis on localhost
+```
