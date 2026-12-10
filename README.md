@@ -17,19 +17,25 @@ for the design, verified providers and per-phase acceptance criteria.
 | 9 Personal knowledge base | done — PDF/DOCX/MD/TXT ingestion, structure-aware chunks, pgvector HNSW + Postgres full-text, RRF fusion, cross-encoder relevance filter, versioning, deletion, source attribution; recall@5 ≥ 0.8 on 30 labelled questions, off-topic questions retrieve nothing |
 | 10 Question detection + conversation FSM | done — question F1 on 50 labelled utterances, incomplete-fragment merge, echo guard, barge-in, approval mode, duplicate suppression. Rules tuned on own labels (overfitting risk) |
 | 11 Streaming TTS pipeline | done — sentence segmentation, text normalization, bounded queue, ordered chunks, cancel |
-| 13 Security + privacy | done — owner verification (liveness phrase + ECAPA), representative-mode gate, emergency stop, export, full deletion, retention job, cross-user access sweep, synthetic-audio labelling |
 | 12 Frontend | done — Next.js + shadcn/ui, 15 pages (dashboard, enrollment, analysis, studio, comparison lab, live agent, mock interview, meeting copilot, knowledge base, history, benchmarks, costs, settings, privacy, login). 18 Playwright flows click every control against the real stack (real Groq, real cloning) |
+| 13 Security + privacy | done — owner verification (liveness phrase + ECAPA), representative-mode gate, emergency stop, export, full deletion, retention job, cross-user access sweep, synthetic-audio labelling |
 | 14 Testing, load, latency | done — 92 backend tests + 18 Playwright flows pass. CPU latency in [LATENCY.md](benchmarks/results/LATENCY.md): first LLM token p50 1.1 s, Groq STT 1.1 s, cloned-voice first audio p50 9.9 s on CPU (GPU not measured). Load: 8 concurrent users, 23/24 answered; the miss was Groq free-tier tokens-per-minute |
-| 15 | in progress |
+| 15 Docker + docs | done — compose with CPU/GPU profiles (4 images built, CPU stack verified in containers), [API](docs/api.md), [troubleshooting](docs/troubleshooting.md), [limitations](docs/limitations.md), [security](docs/security-privacy.md), [production readiness](docs/production-readiness.md) |
 
-## Run (development)
+**Honest score: [77 / 100](docs/evaluation.md).** Biggest gaps: live cloned voice is not real time on CPU (first audio p50 9.9 s), GPU unmeasured, no human ratings, interview/meeting extras missing.
+
+## Run
 ```bash
-cp .env.example .env   # fill VT_JWT_SECRET and VT_MASTER_KEY
-docker compose up --build
-curl localhost:8000/health
+cp .env.example .env   # fill VT_JWT_SECRET, VT_MASTER_KEY, VT_WORKER_TOKEN, GROQ_API_KEY
+docker compose up --build                 # API :8000 + web :3000, text answers only
+docker compose --profile cpu up --build   # + both voice-cloning workers on CPU
+docker compose --profile gpu up --build   # + workers on an NVIDIA GPU (VT_HAS_GPU=true)
 ```
+Open http://localhost:3000, create an account, give consent and record on the Enrollment page.
 
 ## Tests
 ```bash
 cd backend && pip install -e ".[dev]" && pytest -q   # needs Postgres (db voicetwin_test) and Redis on localhost
+cd frontend && npx playwright test --trace off      # needs the full stack running (see frontend/README.md)
+python benchmarks/latency_load.py                   # latency + load against a running API
 ```

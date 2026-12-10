@@ -14,6 +14,7 @@ import asyncio
 import json
 import os
 import platform
+import re
 import statistics
 import time
 from datetime import UTC, datetime
@@ -227,7 +228,10 @@ async def main(api: str, n_users: int) -> None:
             await c.delete("/privacy/account", headers=u["h"])
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out = ROOT / "results" / f"latency_{stamp}.json"
-    out.write_text(json.dumps(res, indent=1))
+    # provider errors quote the account's organization id; keep it out of committed results
+    text = re.sub(r"org_[A-Za-z0-9]+", "org_[redacted]", json.dumps(res, indent=1))
+    res = json.loads(text)
+    out.write_text(text)
     (ROOT / "results/LATENCY.md").write_text(render(res, out.name))
     print(json.dumps(res, indent=1))
 

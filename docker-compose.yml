@@ -1,9 +1,15 @@
+# docker compose up                      API + frontend, text answers only (no voice engines)
+# docker compose --profile cpu up        + both voice-cloning workers on CPU
+# docker compose --profile gpu up        + both workers on an NVIDIA GPU (needs nvidia-container-toolkit)
+x-worker-env: &worker-env
+  VT_WORKER_TOKEN: ${VT_WORKER_TOKEN:?set VT_WORKER_TOKEN in .env}
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: voicetwin
-      POSTGRES_PASSWORD: voicetwin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-voicetwin}
       POSTGRES_DB: voicetwin
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
@@ -15,14 +21,72 @@ services:
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
+
   api:
     build: ./backend
     env_file: .env
+    environment:
+      VT_DATABASE_URL: postgresql+asyncpg://voicetwin:${POSTGRES_PASSWORD:-voicetwin}@postgres:5432/voicetwin
+      VT_REDIS_URL: redis://redis:6379/0
+      VT_STORAGE_DIR: /data/storage
+      VT_TTS_WORKERS: '{"chatterbox-turbo": "http://tts-chatterbox:8101", "qwen3-tts": "http://tts-qwen3:8102"}'
+      VT_HAS_GPU: ${VT_HAS_GPU:-false}
     ports: ["8000:8000"]
-    volumes: [audiodata:/data/storage]
+    volumes:
+      - audiodata:/data/storage
+      - models:/cache
+      - ./benchmarks/results:/benchmarks/results:ro
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      start_period: 60s
+
+  web:
+    build:
+      context: ./frontend
+      args: {NEXT_PUBLIC_API_URL: "${PUBLIC_API_URL:-http://localhost:8000}"}
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+  tts-chatterbox:
+    profiles: [cpu]
+    build: {context: ./tts_workers, dockerfile: Dockerfile.chatterbox}
+    environment: {<<: *worker-env, VT_DEVICE: cpu}
+    volumes: [models:/cache]
+  tts-qwen3:
+    profiles: [cpu]
+    build: {context: ./tts_workers, dockerfile: Dockerfile.qwen3}
+    environment: {<<: *worker-env, VT_DEVICE: cpu}
+    volumes: [models:/cache]
+
+  tts-chatterbox-gpu:
+    profiles: [gpu]
+    build:
+      context: ./tts_workers
+      dockerfile: Dockerfile.chatterbox
+      args: {TORCH_INDEX: https://download.pytorch.org/whl/cu124}
+    environment: {<<: *worker-env, VT_DEVICE: cuda}
+    volumes: [models:/cache]
+    networks: {default: {aliases: [tts-chatterbox]}}
+    deploy: &gpu
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+  tts-qwen3-gpu:
+    profiles: [gpu]
+    build:
+      context: ./tts_workers
+      dockerfile: Dockerfile.qwen3
+      args: {TORCH_INDEX: https://download.pytorch.org/whl/cu128}
+    environment: {<<: *worker-env, VT_DEVICE: cuda, VT_QWEN_MODEL: Qwen/Qwen3-TTS-12Hz-1.7B-Base}
+    volumes: [models:/cache]
+    networks: {default: {aliases: [tts-qwen3]}}
+    deploy: *gpu
+
 volumes:
   pgdata:
   audiodata:
+  models:
