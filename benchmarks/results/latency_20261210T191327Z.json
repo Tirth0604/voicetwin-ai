@@ -1,0 +1,82 @@
+{
+ "created": "2026-12-10T19:10:19.720832+00:00",
+ "api": "http://localhost:8000",
+ "hardware": {
+  "platform": "Linux-6.18.44-fc-v1478-x86_64-with-glibc2.39",
+  "cpu_count": 4,
+  "gpu": null
+ },
+ "stt": {
+  "groq": {
+   "n": 18,
+   "p50_ms": 1146.0,
+   "p95_ms": 1706.0,
+   "mean_ms": 1210.4,
+   "wer": 0.4449,
+   "measure": "end of speech -> final transcript"
+  },
+  "local": {
+   "n": 18,
+   "p50_ms": 2253.0,
+   "p95_ms": 6703.9,
+   "mean_ms": 3225.1,
+   "wer": 0.4471,
+   "measure": "end of speech -> final transcript"
+  }
+ },
+ "agent_text": {
+  "first_token": {
+   "n": 1,
+   "p50_ms": 1134.2,
+   "p95_ms": 1134.2,
+   "mean_ms": 1134.2
+  },
+  "answer_done": {
+   "n": 1,
+   "p50_ms": 1170.3,
+   "p95_ms": 1170.3,
+   "mean_ms": 1170.3
+  },
+  "errors": []
+ },
+ "agent_voice_chatterbox": {
+  "first_token": {
+   "n": 5,
+   "p50_ms": 978.0,
+   "p95_ms": 1087.8,
+   "mean_ms": 1001.8
+  },
+  "answer_done": {
+   "n": 5,
+   "p50_ms": 1063.2,
+   "p95_ms": 1120.4,
+   "mean_ms": 1049.3
+  },
+  "errors": [],
+  "first_audio": {
+   "n": 5,
+   "p50_ms": 10125.5,
+   "p95_ms": 22838.8,
+   "mean_ms": 14328.0
+  }
+ },
+ "kb_search_parallel": {
+  "n": 20,
+  "p50_ms": 2198.3,
+  "p95_ms": 3016.3,
+  "mean_ms": 2193.1,
+  "concurrent": 20,
+  "wall_s": 3.06
+ },
+ "load": {
+  "users": 8,
+  "questions_per_user": 3,
+  "answered": 7,
+  "errors": [
+   "ConnectionClosedError(None, None, None)"
+  ],
+  "wall_s": 2.3,
+  "first_token_p50_of_user_p50s_ms": 1703.7,
+  "first_token_worst_user_p95_ms": 2196.3
+ }
+}

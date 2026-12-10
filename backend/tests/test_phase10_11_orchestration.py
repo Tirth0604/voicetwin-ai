@@ -250,3 +250,25 @@ async def test_meeting_copilot_requires_approval(orch):
     await o.approve(draft["draft_id"])
     await o.task
     assert "audio.chunk" in _types(events)
+
+
+@needs_groq
+async def test_question_arriving_as_previous_answer_finishes(orch):
+    """Found by the load benchmark: a typed question sent right after answer.done hit
+    LISTENING -> QUESTION_READY because the earlier answer finished during on_transcript's awaits,
+    and the exception closed the WebSocket."""
+    o, events = orch
+    o.fsm.to(S.TRANSCRIBING, "t")
+    o.fsm.to(S.QUESTION_READY, "t")
+    o.fsm.to(S.GENERATING, "simulated in-flight answer")
+    real_store = o._store
+
+    async def store_then_finish(*a, **kw):
+        await real_store(*a, **kw)
+        if o.fsm.state == S.GENERATING:
+            o.fsm.to(S.LISTENING, "previous answer complete")  # what _answer does concurrently
+    o._store = store_then_finish
+    r = await o.on_transcript("What database did you use at CampusConnect?")
+    assert r["action"] == "answering"
+    await _wait(o)
+    assert "answer.done" in _types(events)

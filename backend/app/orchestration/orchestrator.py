@@ -120,8 +120,14 @@ class Orchestrator:
         if not self.ai_enabled:
             return await self._decide("human_has_control", text, d)
         self.answered.append((now, key))
+        # re-read the state: an earlier answer may have finished (or been paused) during the awaits
         if self.fsm.state in (S.GENERATING, S.SPEAKING):
             await self.interrupt("new question")
+        if self.fsm.state == S.PAUSED:
+            return {"action": "ignored_paused"}
+        if self.fsm.state in (S.CANCELLED, S.ERROR):
+            self.fsm.to(S.LISTENING, "ready")
+        if self.fsm.state == S.LISTENING:
             self.fsm.to(S.TRANSCRIBING, "new question")
         self.fsm.to(S.QUESTION_READY, d.reason)
         await self._decide("answering", text, d)

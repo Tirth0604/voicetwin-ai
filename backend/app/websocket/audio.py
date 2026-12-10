@@ -16,8 +16,10 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.audio.vad.stream import StreamingSegmenter
 from app.auth.security import decode_token
+from app.core.config import get_settings
 from app.database.session import SessionLocal
 from app.models.entities import ApiUsageRecord, Session, User
+from app.orchestration.fsm import InvalidTransition
 from app.orchestration.orchestrator import Orchestrator
 from app.sessions import registry
 from app.stt import router as stt
@@ -116,8 +118,10 @@ async def audio_ws(ws: WebSocket):
 
     async def finalize(audio: np.ndarray, t_end: float, seq: int, prev: asyncio.Task | None):
         try:
-            tr = await stt.transcribe(audio, cfg["language"], cfg["vocabulary"],
-                                      [cfg["stt"]] if cfg["stt"] else None)
+            # the chosen provider first, the others as fallback (e.g. Groq's 20 RPM free-tier limit)
+            order = [cfg["stt"], *[p for p in get_settings().stt_order if p != cfg["stt"]]] \
+                if cfg["stt"] else None
+            tr = await stt.transcribe(audio, cfg["language"], cfg["vocabulary"], order)
         except STTError as e:
             tr, err = None, str(e)
         if prev is not None:  # transcribe in parallel, but deliver in utterance order
@@ -184,14 +188,19 @@ async def audio_ws(ws: WebSocket):
                     except Exception as e:  # noqa: BLE001 - report setup failures to client
                         detail = getattr(e, "detail", None) or str(e)
                         await emit({"type": "error", "where": "agent", "message": detail}, None)
-            elif kind == "ask" and o:  # typed question
-                await o.on_transcript(str(data.get("text", ""))[:2000], speaker="typed")
-            elif kind in ("pause", "resume", "takeover", "release") and o:
-                await getattr(o, kind)()
-            elif kind == "stop_speaking" and o:
-                await o.interrupt("owner pressed stop")
-            elif kind == "approve" and o:
-                await o.approve(str(data.get("draft_id")), data.get("text"))
+            elif kind in ("ask", "pause", "resume", "takeover", "release", "stop_speaking",
+                          "approve") and o:
+                try:
+                    if kind == "ask":  # typed question
+                        await o.on_transcript(str(data.get("text", ""))[:2000], speaker="typed")
+                    elif kind == "stop_speaking":
+                        await o.interrupt("owner pressed stop")
+                    elif kind == "approve":
+                        await o.approve(str(data.get("draft_id")), data.get("text"))
+                    else:
+                        await getattr(o, kind)()
+                except InvalidTransition as e:  # report it; one bad transition must not end the call
+                    await send({"type": "error", "where": "agent", "message": str(e)})
             elif data.get("type") == "ping":
                 await send({"type": "pong", "t": data.get("t")})
             elif data.get("type") == "stop":

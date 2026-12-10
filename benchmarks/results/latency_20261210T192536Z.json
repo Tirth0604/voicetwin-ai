@@ -1,0 +1,88 @@
+{
+ "created": "2026-12-10T19:20:16.835214+00:00",
+ "api": "http://localhost:8000",
+ "hardware": {
+  "platform": "Linux-6.18.44-fc-v1478-x86_64-with-glibc2.39",
+  "cpu_count": 4,
+  "gpu": null
+ },
+ "stt": {
+  "groq": {
+   "n": 23,
+   "p50_ms": 1054.0,
+   "p95_ms": 1636.8,
+   "mean_ms": 1083.9,
+   "wer": 0.0238,
+   "measure": "end of speech -> final transcript",
+   "served_by": {
+    "groq": 23
+   }
+  },
+  "local": {
+   "n": 23,
+   "p50_ms": 2618.0,
+   "p95_ms": 3829.4,
+   "mean_ms": 2724.1,
+   "wer": 0.0259,
+   "measure": "end of speech -> final transcript",
+   "served_by": {
+    "local": 23
+   }
+  }
+ },
+ "agent_text": {
+  "first_token": {
+   "n": 12,
+   "p50_ms": 1097.6,
+   "p95_ms": 1321.7,
+   "mean_ms": 1115.9
+  },
+  "answer_done": {
+   "n": 12,
+   "p50_ms": 1137.3,
+   "p95_ms": 1369.3,
+   "mean_ms": 1152.7
+  },
+  "errors": []
+ },
+ "agent_voice_chatterbox": {
+  "first_token": {
+   "n": 5,
+   "p50_ms": 1035.4,
+   "p95_ms": 1176.2,
+   "mean_ms": 1039.0
+  },
+  "answer_done": {
+   "n": 5,
+   "p50_ms": 1060.8,
+   "p95_ms": 1235.9,
+   "mean_ms": 1094.9
+  },
+  "errors": [],
+  "first_audio": {
+   "n": 5,
+   "p50_ms": 9921.6,
+   "p95_ms": 15956.6,
+   "mean_ms": 10974.1
+  }
+ },
+ "kb_search_parallel": {
+  "n": 20,
+  "p50_ms": 2267.3,
+  "p95_ms": 2826.5,
+  "mean_ms": 2148.2,
+  "concurrent": 20,
+  "wall_s": 2.85
+ },
+ "load": {
+  "users": 8,
+  "questions_per_user": 3,
+  "answered": 23,
+  "errors": [
+   "all providers failed: [{'model': 'groq:openai/gpt-oss-20b', 'error': 'groq:openai/gpt-oss-20b HTTP 429: {\"error\":{\"message\":\"Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01krx82gmvf5f991kytmkk67n5` service tier `on_demand` on tokens per minute '}, {'model': 'groq:openai/gpt-oss-20b', 'error': 'groq:openai/gpt-oss-20b HTTP 429: {\"error\":{\"message\":\"Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01krx82gmvf5f991kytmkk67n5` service tier `on_demand` on tokens per minute '}, {'model': 'groq:openai/gpt-oss-20b', 'error': 'groq:openai/gpt-oss-20b HTTP 429: {\"error\":{\"message\":\"Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01krx82gmvf5f991kytmkk67n5` service tier `on_demand` on tokens per minute '}, {'model': 'ollama:qwen3:4b', 'error': 'ollama:qwen3:4b unreachable: ConnectError'}, {'model': 'ollama:qwen3:4b', 'error': 'ollama:qwen3:4b unreachable: ConnectError'}, {'model': 'ollama:qwen3:4b', 'error': 'ollama:qwen3:4b unreachable: ConnectError'}]"
+  ],
+  "wall_s": 13.0,
+  "first_token_p50_of_user_p50s_ms": 1495.2,
+  "first_token_worst_user_p95_ms": 7515.8
+ }
+}

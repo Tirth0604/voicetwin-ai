@@ -19,7 +19,8 @@ for the design, verified providers and per-phase acceptance criteria.
 | 11 Streaming TTS pipeline | done — sentence segmentation, text normalization, bounded queue, ordered chunks, cancel |
 | 13 Security + privacy | done — owner verification (liveness phrase + ECAPA), representative-mode gate, emergency stop, export, full deletion, retention job, cross-user access sweep, synthetic-audio labelling |
 | 12 Frontend | done — Next.js + shadcn/ui, 15 pages (dashboard, enrollment, analysis, studio, comparison lab, live agent, mock interview, meeting copilot, knowledge base, history, benchmarks, costs, settings, privacy, login). 18 Playwright flows click every control against the real stack (real Groq, real cloning) |
-| 14, 15 | in progress |
+| 14 Testing, load, latency | done — 92 backend tests + 18 Playwright flows pass. CPU latency in [LATENCY.md](benchmarks/results/LATENCY.md): first LLM token p50 1.1 s, Groq STT 1.1 s, cloned-voice first audio p50 9.9 s on CPU (GPU not measured). Load: 8 concurrent users, 23/24 answered; the miss was Groq free-tier tokens-per-minute |
+| 15 | in progress |
 
 ## Run (development)
 ```bash
