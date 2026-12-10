@@ -27,3 +27,6 @@ class UserOut(BaseModel):
     id: uuid.UUID
     email: EmailStr
     role: str
+    daily_budget_usd: float | None = None
+    monthly_budget_usd: float | None = None
+    retention_days: int | None = None

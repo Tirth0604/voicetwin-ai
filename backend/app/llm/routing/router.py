@@ -8,7 +8,7 @@ COMPLEX_PAT = re.compile(
     r"optimi[sz]e|debug|complexity|algorithm|system design|scal(e|ing|ability)|explain how .* "
     r"works)\b", re.I)
 PERSONAL_PAT = re.compile(
-    r"\b(you|your|yourself)\b.*\b(experience|project|worked|built|role|background|resume|"
+    r"\b(you|your|yourself)\b.*\b(experience|project|work(?:ed)?|job|intern(?:ship)?|company|career|built|role|background|resume|"
     r"strength|weakness|team|achievement|education|skills?|why should we|tell me about)\b|"
     r"\btell me about yourself\b", re.I)
 

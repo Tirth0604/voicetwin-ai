@@ -59,9 +59,12 @@ async def audio_ws(ws: WebSocket):
         async with send_lock:  # JSON header and its binary audio must stay adjacent
             if wav is not None:
                 ev = ev | {"bytes": len(wav)}
-            await ws.send_json(ev)
-            if wav is not None:
-                await ws.send_bytes(wav)
+            try:
+                await ws.send_json(ev)
+                if wav is not None:
+                    await ws.send_bytes(wav)
+            except (WebSocketDisconnect, RuntimeError):
+                pass  # client already gone (closed tab, emergency stop); nothing left to tell it
 
     async def send(ev: dict) -> None:
         await emit(ev, None)

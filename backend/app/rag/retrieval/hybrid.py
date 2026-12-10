@@ -8,12 +8,16 @@ from functools import lru_cache
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.llm.routing.router import PERSONAL_PAT
 from app.rag.embeddings import embed_query
 
 RRF_K = 60
 # calibrated on benchmarks/datasets/rag_labels.json vs. off-topic questions; see test_phase9
 RERANK_MIN = -8.0
 COSINE_STRONG = 0.6
+# questions about the owner ("where did you work") are phrased in second person while the
+# documents are third person, so the cross-encoder scores them low; trust a moderate cosine instead
+COSINE_PERSONAL = 0.5
 
 
 @lru_cache
@@ -77,9 +81,11 @@ async def search(db: AsyncSession, user_id: uuid.UUID, query: str, k: int = 4,
         import asyncio
         preds = await asyncio.to_thread(_reranker().predict, [(query, by[c][4]) for c in ids])
         scores = {c: float(p) for c, p in zip(ids, preds, strict=True)}
-        # relevance filter: reranker agrees, or a very strong semantic match
-        ids = [c for c in ids if scores[c] >= RERANK_MIN or cos.get(c, 0) >= COSINE_STRONG]
-        ids.sort(key=lambda c: scores[c], reverse=True)
+        # relevance filter: reranker agrees, or a strong semantic match
+        min_cos = COSINE_PERSONAL if PERSONAL_PAT.search(query) else COSINE_STRONG
+        ids = [c for c in ids if scores[c] >= RERANK_MIN or cos.get(c, 0) >= min_cos]
+        ids.sort(key=lambda c: (scores[c] >= RERANK_MIN, cos.get(c, 0) if scores[c] < RERANK_MIN
+                                else scores[c]), reverse=True)
     out = []
     for cid in ids[:k]:
         r = by[cid]

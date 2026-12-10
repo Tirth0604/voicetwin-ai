@@ -79,4 +79,7 @@ async def logout_all(user: User = Depends(current_user), db: AsyncSession = Depe
 
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(current_user)) -> UserOut:
-    return UserOut(id=user.id, email=user.email, role=user.role.value)
+    return UserOut(id=user.id, email=user.email, role=user.role.value,
+                   daily_budget_usd=float(user.daily_budget_usd),
+                   monthly_budget_usd=float(user.monthly_budget_usd),
+                   retention_days=user.retention_days)

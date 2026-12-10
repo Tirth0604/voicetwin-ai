@@ -18,7 +18,8 @@ for the design, verified providers and per-phase acceptance criteria.
 | 10 Question detection + conversation FSM | done — question F1 on 50 labelled utterances, incomplete-fragment merge, echo guard, barge-in, approval mode, duplicate suppression. Rules tuned on own labels (overfitting risk) |
 | 11 Streaming TTS pipeline | done — sentence segmentation, text normalization, bounded queue, ordered chunks, cancel |
 | 13 Security + privacy | done — owner verification (liveness phrase + ECAPA), representative-mode gate, emergency stop, export, full deletion, retention job, cross-user access sweep, synthetic-audio labelling |
-| 12, 14, 15 | in progress |
+| 12 Frontend | done — Next.js + shadcn/ui, 15 pages (dashboard, enrollment, analysis, studio, comparison lab, live agent, mock interview, meeting copilot, knowledge base, history, benchmarks, costs, settings, privacy, login). 18 Playwright flows click every control against the real stack (real Groq, real cloning) |
+| 14, 15 | in progress |
 
 ## Run (development)
 ```bash

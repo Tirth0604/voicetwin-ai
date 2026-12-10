@@ -115,3 +115,15 @@ async def test_rejects_bad_files(client):
     h = await _owner(client)
     r = await client.post("/kb/documents", headers=h, files={"file": ("x.exe", b"MZ...")})
     assert r.status_code == 415
+
+
+async def test_second_person_questions_find_the_owner_facts(client):
+    """Found by the e2e run: "where did you work" scored low with the cross-encoder."""
+    h = await _owner(client)
+    await _ingest(client, h)
+    jobs = ("Saarthi Labs", "CampusConnect")  # retrieval finds jobs; picking the latest is the LLM's
+    for q, needles in [("Where did you work most recently?", jobs),
+                       ("Tell me about your internship", ("Saarthi Labs",)),
+                       ("What was your last job?", jobs)]:
+        res = (await client.get("/kb/search", headers=h, params={"q": q, "k": 4})).json()
+        assert any(n in r["text"] for r in res for n in needles), (q, [r["heading"] for r in res])
