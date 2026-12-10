@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, health, llm, tts, voice
+from app.api import auth, health, kb, llm, tts, voice
 from app.core.config import get_settings
 from app.websocket import audio as ws_audio
 
@@ -13,4 +13,5 @@ app.include_router(auth.router)
 app.include_router(voice.router)
 app.include_router(tts.router)
 app.include_router(llm.router)
+app.include_router(kb.router)
 app.include_router(ws_audio.router)

@@ -14,7 +14,8 @@ for the design, verified providers and per-phase acceptance criteria.
 | 6 TTS benchmark + selection | running (see benchmarks/results) |
 | 7 Real-time STT + WebSocket | done — streaming VAD endpointing, Groq Whisper turbo + local faster-whisper with fallback, in-order finals, silence never sent (real Groq verified) |
 | 8 LLM gateway | done — small-first routing (97.5% on labelled set), exact+semantic cache, budget, rate limit, dedup, retry/backoff, fallback; cost from Groq-reported usage |
-| 9–15 | in progress |
+| 9 Personal knowledge base | done — PDF/DOCX/MD/TXT ingestion, structure-aware chunks, pgvector HNSW + Postgres full-text, RRF fusion, cross-encoder relevance filter, versioning, deletion, source attribution; recall@5 ≥ 0.8 on 30 labelled questions, off-topic questions retrieve nothing |
+| 10–15 | in progress |
 
 ## Run (development)
 ```bash

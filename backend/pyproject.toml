@@ -31,10 +31,12 @@ dependencies = [
   "faster-whisper>=1.1",
   "jiwer>=3.0",
   "sentence-transformers>=3.0",
+  "pypdf>=5.0",
+  "python-docx>=1.1",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "httpx>=0.28", "ruff>=0.8", "mypy>=1.13"]
+dev = ["reportlab>=4.0", "pytest>=8.3", "pytest-asyncio>=0.24", "httpx>=0.28", "ruff>=0.8", "mypy>=1.13"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
