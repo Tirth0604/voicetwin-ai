@@ -1,0 +1,1 @@
+LibriSpeech ASR corpus, Panayotov et al. 2015, CC BY 4.0. https://www.openslr.org/12

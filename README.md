@@ -9,7 +9,8 @@ for the design, verified providers and per-phase acceptance criteria.
 | 1 Requirements, hardware, architecture | done |
 | 2 Backend foundation, DB, auth | done — 13 tests pass against real Postgres 16 + pgvector and Redis 7 |
 | 3 Enrollment, consent, preprocessing | done — 33 tests total; SNR measured within ±3 dB, VAD 1.5 ms/frame on CPU |
-| 4–15 | in progress |
+| 4 Voice analysis + ECAPA embeddings | done — 42 tests; F0 ±1 Hz on tones, jitter vs ground truth, same/different speaker separated on real LibriSpeech voices (same ≥ 0.72, different ≤ 0.25) |
+| 5–15 | in progress |
 
 ## Run (development)
 ```bash

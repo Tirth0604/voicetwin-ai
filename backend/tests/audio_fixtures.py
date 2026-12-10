@@ -48,3 +48,18 @@ def to_format(audio: np.ndarray, fmt: str) -> bytes:
         subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", out], input=wav.getvalue(),
                        check=True)
         return open(out, "rb").read()
+
+
+LIBRI = (__import__("pathlib").Path(__file__).resolve().parents[2]
+         / "benchmarks/fixtures/librispeech")
+
+
+@lru_cache
+def libri() -> dict[int, list[tuple[np.ndarray, str]]]:
+    """Real human speech (LibriSpeech, CC BY 4.0), grouped by speaker."""
+    import json
+    by: dict[int, list] = {}
+    for m in json.loads((LIBRI / "index.json").read_text()):
+        audio = aio.decode((LIBRI / m["file"]).read_bytes(), SR)
+        by.setdefault(m["speaker_id"], []).append((audio, m["text"]))
+    return by

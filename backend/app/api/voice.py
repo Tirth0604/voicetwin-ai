@@ -9,14 +9,24 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audio import io as audio_io
+from app.audio.analysis.acoustic import aggregate
 from app.audio.preprocessing import pipeline
 from app.auth.deps import current_user
 from app.database.session import get_db
-from app.models.entities import ConsentKind, ConsentRecord, User, VoiceProfile, VoiceSample
+from app.models.entities import (
+    ConsentKind,
+    ConsentRecord,
+    SpeakerEmbedding,
+    User,
+    VoiceProfile,
+    VoiceSample,
+)
 from app.schemas.voice import ConsentIn, ConsentOut, ProfileIn, ProfileOut, SampleOut
 from app.security.audit import audit
-from app.security.crypto import unwrap_data_key
+from app.security.crypto import decrypt, encrypt, unwrap_data_key
 from app.storage import encrypted as store
+from app.voice import analysis_service as va
+from app.voice.embeddings import ecapa
 from app.voice.enrollment.scripts import CONSENT_STATEMENT_V1, LEVELS, SCRIPTS
 
 router = APIRouter(prefix="/voice", tags=["voice"])
@@ -165,12 +175,26 @@ async def upload_sample(profile_id: uuid.UUID, file: UploadFile = File(...),
         raise HTTPException(400, "Unknown script_id")
     script = next((s for s in SCRIPTS if s["id"] == script_id), None)
     dk = unwrap_data_key(user.wrapped_data_key)
+    text_ = transcript or (script["text"] if script else None)
+    analysis, emb, multi = await run_in_threadpool(va.analyze_sample, proc.audio, text_)
+    if multi < va.MULTI_SPEAKER_MIN:
+        reasons.append("More than one voice detected; record alone")
+    others = [ecapa.from_bytes(decrypt(dk, e, b"spk-emb")) for e in (await db.scalars(
+        select(SpeakerEmbedding.encrypted_vector).join(VoiceSample,
+                                                      SpeakerEmbedding.sample_id == VoiceSample.id)
+        .where(SpeakerEmbedding.profile_id == p.id, VoiceSample.status == "accepted"))).all()]
+    sim = va.speaker_check(emb, others)
+    if sim is not None and sim < va.SAME_SPEAKER_MIN:
+        reasons.append("Voice does not match the other samples in this profile")
     orig_key = store.put(user.id, dk, "original", data)
     proc_key = store.put(user.id, dk, "processed", audio_io.encode_wav(proc.audio, pipeline.SR))
-    quality = proc.report.dict() | {"segments_s": proc.segments_s, "fingerprint": fp.tolist()}
+    quality = proc.report.dict() | {"segments_s": proc.segments_s, "fingerprint": fp.tolist(),
+                                    "multi_speaker_score": round(multi, 4),
+                                    "profile_similarity": None if sim is None else round(sim, 4),
+                                    "analysis": analysis}
     s = VoiceSample(user_id=user.id, profile_id=p.id, original_key=orig_key,
                     processed_key=proc_key, content_sha256=sha, script_id=script_id,
-                    transcript=transcript or (script["text"] if script else None),
+                    transcript=text_,
                     language=language or (script["language"] if script else None),
                     duration_s=proc.report.duration_s, sample_rate=pipeline.SR, quality=quality,
                     quality_score=proc.report.score, held_out=held_out,
@@ -178,10 +202,20 @@ async def upload_sample(profile_id: uuid.UUID, file: UploadFile = File(...),
                     rejection_reason="; ".join(reasons) or None)
     db.add(s)
     await db.flush()
+    db.add(SpeakerEmbedding(user_id=user.id, profile_id=p.id, sample_id=s.id, model=ecapa.MODEL_ID,
+                            encrypted_vector=encrypt(dk, ecapa.to_bytes(emb), b"spk-emb")))
+    await _refresh_profile_analysis(db, p)
     audit(db, "voice_sample.uploaded", user.id, str(s.id), {"status": s.status})
     await db.commit()
     await db.refresh(s)
     return _sample_out(s)
+
+
+async def _refresh_profile_analysis(db: AsyncSession, p: VoiceProfile) -> None:
+    qs = (await db.scalars(select(VoiceSample.quality).where(
+        VoiceSample.profile_id == p.id, VoiceSample.status == "accepted"))).all()
+    per = [q["analysis"] for q in qs if q and "analysis" in q]
+    p.analysis = {"summary": aggregate(per), "samples": len(per)}
 
 
 def _sample_out(s: VoiceSample) -> SampleOut:
@@ -201,6 +235,19 @@ async def list_samples(profile_id: uuid.UUID, ranked: bool = False,
     return [_sample_out(s) for s in (await db.scalars(q)).all()]
 
 
+@router.get("/profiles/{profile_id}/analysis")
+async def profile_analysis(profile_id: uuid.UUID, user: User = Depends(current_user),
+                           db: AsyncSession = Depends(get_db)) -> dict:
+    p = await _owned(db, VoiceProfile, profile_id, user)
+    samples = (await db.scalars(select(VoiceSample).where(
+        VoiceSample.profile_id == p.id, VoiceSample.status == "accepted")
+        .order_by(VoiceSample.created_at))).all()
+    return {"profile_id": str(p.id), "version": p.version, "summary": (p.analysis or {}).get(
+        "summary", {}), "samples": [{"id": str(x.id), "script_id": x.script_id,
+                                     "analysis": (x.quality or {}).get("analysis")}
+                                    for x in samples]}
+
+
 @router.get("/samples/{sample_id}/audio")
 async def sample_audio(sample_id: uuid.UUID, variant: str = "processed",
                        user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
@@ -216,7 +263,10 @@ async def delete_sample(sample_id: uuid.UUID, user: User = Depends(current_user)
                         db: AsyncSession = Depends(get_db)) -> None:
     s = await _owned(db, VoiceSample, sample_id, user)
     keys = [s.original_key, s.processed_key]
+    profile = await db.get(VoiceProfile, s.profile_id)
     await db.delete(s)
+    await db.flush()
+    await _refresh_profile_analysis(db, profile)
     audit(db, "voice_sample.deleted", user.id, str(sample_id))
     await db.commit()
     for k in keys:
