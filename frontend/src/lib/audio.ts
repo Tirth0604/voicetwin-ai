@@ -25,7 +25,8 @@ export async function openMic(onFrame: (pcm: ArrayBuffer) => void) {
 /** Records a take for upload (enrollment, verification). The server decodes webm/ogg/wav/m4a. */
 export async function startRecording() {
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    // browser cleanup on: laptop mics pick up fans and room hum that would fail the noise check
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   })
   const rec = new MediaRecorder(stream)
   const chunks: Blob[] = []
