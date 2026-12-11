@@ -177,54 +177,96 @@ async def upload_sample(profile_id: uuid.UUID, file: UploadFile = File(...),
         audio = await run_in_threadpool(audio_io.decode, data, pipeline.SR)
     except audio_io.AudioDecodeError as e:
         raise HTTPException(415, str(e)) from None
-    proc = await run_in_threadpool(pipeline.process, audio)
-    fp = await run_in_threadpool(pipeline.fingerprint, audio)
-    rows = (await db.execute(select(VoiceSample.quality).where(
-        VoiceSample.profile_id == p.id))).scalars().all()
-    reasons = list(proc.report.reasons)
-    for q in rows:
-        if q and "fingerprint" in q and pipeline.is_near_duplicate(
-                fp, proc.report.duration_s, np.array(q["fingerprint"]), q["duration_s"]):
-            reasons.append("Near-duplicate of an existing sample")
-            break
     if script_id and script_id not in {s["id"] for s in SCRIPTS}:
         raise HTTPException(400, "Unknown script_id")
     script = next((s for s in SCRIPTS if s["id"] == script_id), None)
     dk = unwrap_data_key(user.wrapped_data_key)
     text_ = transcript or (script["text"] if script else None)
-    analysis, emb, multi = await run_in_threadpool(va.analyze_sample, proc.audio, text_)
-    if multi < va.MULTI_SPEAKER_MIN:
-        reasons.append("More than one voice detected; record alone")
-    others = [ecapa.from_bytes(decrypt(dk, e, b"spk-emb")) for e in (await db.scalars(
-        select(SpeakerEmbedding.encrypted_vector).join(VoiceSample,
-                                                      SpeakerEmbedding.sample_id == VoiceSample.id)
-        .where(SpeakerEmbedding.profile_id == p.id, VoiceSample.status == "accepted"))).all()]
-    sim = va.speaker_check(emb, others)
-    if sim is not None and sim < va.SAME_SPEAKER_MIN:
-        reasons.append("Voice does not match the other samples in this profile")
+    ev = await _evaluate(db, p, dk, audio, text_)
+    proc, reasons = ev["proc"], ev["reasons"]
     orig_key = store.put(user.id, dk, "original", data)
     proc_key = store.put(user.id, dk, "processed", audio_io.encode_wav(proc.audio, pipeline.SR))
-    quality = proc.report.dict() | {"segments_s": proc.segments_s, "fingerprint": fp.tolist(),
-                                    "multi_speaker_score": round(multi, 4),
-                                    "profile_similarity": None if sim is None else round(sim, 4),
-                                    "analysis": analysis}
     s = VoiceSample(user_id=user.id, profile_id=p.id, original_key=orig_key,
                     processed_key=proc_key, content_sha256=sha, script_id=script_id,
                     transcript=text_,
                     language=language or (script["language"] if script else None),
-                    duration_s=proc.report.duration_s, sample_rate=pipeline.SR, quality=quality,
+                    duration_s=proc.report.duration_s, sample_rate=pipeline.SR, quality=ev["quality"],
                     quality_score=proc.report.score, held_out=held_out,
                     status="rejected" if reasons else "accepted",
                     rejection_reason="; ".join(reasons) or None)
     db.add(s)
     await db.flush()
     db.add(SpeakerEmbedding(user_id=user.id, profile_id=p.id, sample_id=s.id, model=ecapa.MODEL_ID,
-                            encrypted_vector=encrypt(dk, ecapa.to_bytes(emb), b"spk-emb")))
+                            encrypted_vector=encrypt(dk, ecapa.to_bytes(ev["emb"]), b"spk-emb")))
     await _refresh_profile_analysis(db, p)
     audit(db, "voice_sample.uploaded", user.id, str(s.id), {"status": s.status})
     await db.commit()
     await db.refresh(s)
     return _sample_out(s)
+
+
+async def _evaluate(db: AsyncSession, p: VoiceProfile, dk: bytes, audio: np.ndarray,
+                    text_: str | None, exclude: uuid.UUID | None = None) -> dict:
+    """Quality, duplicate and speaker checks for one take against the profile's other samples."""
+    proc = await run_in_threadpool(pipeline.process, audio)
+    fp = await run_in_threadpool(pipeline.fingerprint, audio)
+    not_self = VoiceSample.id != exclude if exclude else True
+    rows = (await db.execute(select(VoiceSample.quality).where(
+        VoiceSample.profile_id == p.id, not_self))).scalars().all()
+    reasons, tips = list(proc.report.reasons), list(proc.report.tips)
+    for q in rows:
+        if q and "fingerprint" in q and pipeline.is_near_duplicate(
+                fp, proc.report.duration_s, np.array(q["fingerprint"]), q["duration_s"]):
+            reasons.append("Same recording as an earlier sample; record a new take")
+            break
+    analysis, emb, multi = await run_in_threadpool(va.analyze_sample, proc.audio, text_)
+    if multi < va.MULTI_SPEAKER_HARD:
+        reasons.append("More than one voice detected; record alone")
+    elif multi < va.MULTI_SPEAKER_MIN:
+        tips.append("Possible second voice or echo in the background")
+    others = [ecapa.from_bytes(decrypt(dk, e, b"spk-emb")) for e in (await db.scalars(
+        select(SpeakerEmbedding.encrypted_vector).join(VoiceSample,
+                                                      SpeakerEmbedding.sample_id == VoiceSample.id)
+        .where(SpeakerEmbedding.profile_id == p.id, VoiceSample.status == "accepted",
+               not_self))).all()]
+    sim = va.speaker_check(emb, others)
+    if sim is not None and sim < va.SAME_SPEAKER_HARD:
+        reasons.append("Voice does not match the other samples in this profile")
+    elif sim is not None and sim < va.SAME_SPEAKER_MIN:
+        tips.append("Sounds a bit different from your other takes; keep the same mic and distance")
+    quality = proc.report.dict() | {"tips": tips, "segments_s": proc.segments_s,
+                                    "fingerprint": fp.tolist(),
+                                    "multi_speaker_score": round(multi, 4),
+                                    "profile_similarity": None if sim is None else round(sim, 4),
+                                    "analysis": analysis}
+    return {"proc": proc, "reasons": reasons, "emb": emb, "quality": quality}
+
+
+@router.post("/profiles/{profile_id}/samples/recheck", response_model=list[SampleOut])
+async def recheck_samples(profile_id: uuid.UUID, user: User = Depends(current_user),
+                          db: AsyncSession = Depends(get_db)) -> list[SampleOut]:
+    """Re-run the current checks on rejected takes, oldest first, so takes turned away by
+    stricter earlier rules are accepted without recording them again."""
+    p = await _owned(db, VoiceProfile, profile_id, user)
+    if not p.is_active:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Profile is inactive (consent revoked)")
+    dk = unwrap_data_key(user.wrapped_data_key)
+    rejected = (await db.scalars(select(VoiceSample).where(
+        VoiceSample.profile_id == p.id, VoiceSample.status == "rejected")
+        .order_by(VoiceSample.created_at))).all()
+    for s in rejected:
+        audio = await run_in_threadpool(audio_io.decode, store.get(dk, s.original_key), pipeline.SR)
+        ev = await _evaluate(db, p, dk, audio, s.transcript, exclude=s.id)
+        s.quality, s.quality_score = ev["quality"], ev["proc"].report.score
+        s.status = "rejected" if ev["reasons"] else "accepted"
+        s.rejection_reason = "; ".join(ev["reasons"]) or None
+        await db.flush()
+    await _refresh_profile_analysis(db, p)
+    audit(db, "voice_sample.rechecked", user.id, str(p.id), {"count": len(rejected)})
+    await db.commit()
+    for s in rejected:
+        await db.refresh(s)
+    return [_sample_out(s) for s in rejected]
 
 
 async def _refresh_profile_analysis(db: AsyncSession, p: VoiceProfile) -> None:

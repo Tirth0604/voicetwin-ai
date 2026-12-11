@@ -32,6 +32,18 @@ def test_noisy_sample_rejected_clean_accepted():
     assert noisy.report.score < pipeline.process(speech()).report.score
 
 
+def test_moderate_noise_accepted_with_tip():
+    rep = pipeline.process(add_noise(speech(), 12)).report
+    assert rep.accepted and any("background noise" in t for t in rep.tips)
+
+
+def test_slight_clipping_accepted_with_tip():
+    a = speech()
+    a[: int(len(a) * 0.005)] = 1.0  # 0.5% clipped: a tip, not a rejection
+    rep = pipeline.process(a).report
+    assert rep.accepted and any("clipping" in t for t in rep.tips)
+
+
 def test_silence_rejected():
     rep = pipeline.process(np.zeros(SR * 5, np.float32)).report
     assert not rep.accepted and any("Too little speech" in r for r in rep.reasons)
@@ -175,3 +187,20 @@ async def test_scripts_cover_required_styles(client):
     cats = {s["category"] for s in (await client.get("/voice/scripts")).json()["scripts"]}
     assert {"conversational", "professional", "technical", "fast", "slow", "question",
             "emotion", "short", "long"} <= cats
+
+
+async def test_recheck_accepts_takes_rejected_by_stricter_rules(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("VT_STORAGE_DIR", str(tmp_path))
+    from app.core.config import get_settings
+    get_settings.cache_clear()
+    h, _, p = await _setup(client)
+    url = f"/voice/profiles/{p['id']}/samples"
+    monkeypatch.setattr(pipeline, "HARD_PEAK_DBFS", 10.0)  # a gate too strict for any take
+    r = await client.post(url, headers=h, files={"file": ("a.wav", to_format(speech(), "wav"))})
+    assert r.json()["status"] == "rejected"
+    monkeypatch.setattr(pipeline, "HARD_PEAK_DBFS", -45.0)
+    out = (await client.post(url + "/recheck", headers=h)).json()
+    assert [s["status"] for s in out] == ["accepted"] and out[0]["rejection_reason"] is None
+    prof = (await client.get(f"/voice/profiles/{p['id']}", headers=h)).json()
+    assert prof["accepted_speech_s"] > 3
+    get_settings.cache_clear()

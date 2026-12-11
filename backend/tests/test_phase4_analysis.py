@@ -83,6 +83,16 @@ def test_multi_speaker_score():
     assert ecapa.multi_speaker_score(one) > va.MULTI_SPEAKER_MIN > ecapa.multi_speaker_score(two)
 
 
+def test_pauses_do_not_look_like_a_second_speaker():
+    s = list(libri())
+    a, b = libri()[s[0]][0][0], libri()[s[0]][1][0]
+    hiss = np.random.default_rng(0).normal(0, 0.003, 16000 * 4).astype(np.float32)
+    one = np.concatenate([a, hiss, b, hiss])
+    two = np.concatenate([a, hiss, libri()[s[1]][0][0]])
+    assert ecapa.multi_speaker_score(va.speech_only(one)) > va.MULTI_SPEAKER_MIN
+    assert ecapa.multi_speaker_score(va.speech_only(two)) < va.MULTI_SPEAKER_HARD
+
+
 def test_aggregate_is_duration_weighted():
     out = acoustic.aggregate([{"duration_s": 1, "pitch": {"f0": 100}},
                               {"duration_s": 3, "pitch": {"f0": 200}}])

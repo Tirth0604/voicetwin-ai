@@ -28,6 +28,7 @@ class QualityReport:
     score: float
     accepted: bool
     reasons: list[str] = field(default_factory=list)
+    tips: list[str] = field(default_factory=list)
 
     def dict(self) -> dict:
         return asdict(self)
@@ -59,24 +60,40 @@ def measure(audio: np.ndarray, mask: np.ndarray | None = None) -> dict:
             "lufs": lufs}
 
 
-def score(m: dict, min_speech_s: float = 3.0) -> tuple[float, list[str]]:
-    """0-100 suitability for cloning reference. Thresholds follow common zero-shot TTS guidance:
-    clean (>= 20 dB SNR), unclipped, mostly speech."""
+# Hard limits reject only takes a cloning model cannot use; anything between the hard limit
+# and the ideal is accepted with a tip, so ordinary laptop mics and rooms are not turned away.
+HARD_SNR_DB, IDEAL_SNR_DB = 8.0, 15.0
+HARD_CLIP_PCT, IDEAL_CLIP_PCT = 2.0, 0.1
+HARD_PEAK_DBFS, IDEAL_PEAK_DBFS = -45.0, -35.0
+
+
+def score(m: dict, min_speech_s: float = 3.0) -> tuple[float, list[str], list[str]]:
+    """0-100 suitability for cloning reference, hard rejection reasons, and soft tips."""
     reasons: list[str] = []
+    tips: list[str] = []
     ratio = m["speech_s"] / m["duration_s"] if m["duration_s"] else 0
     if m["speech_s"] < min_speech_s:
-        reasons.append(f"Too little speech ({m['speech_s']:.1f}s < {min_speech_s:.0f}s)")
-    if m["clipping_pct"] > 0.1:
-        reasons.append(f"Clipping on {m['clipping_pct']:.2f}% of samples; lower input gain")
-    if m["snr_db"] is not None and m["snr_db"] < 15:
-        reasons.append(f"Background noise too high (SNR {m['snr_db']:.0f} dB < 15 dB)")
-    if m["peak_dbfs"] < -35:
-        reasons.append("Recording is too quiet; move closer to the microphone")
-    snr_part = 40 * min(max(((m["snr_db"] if m["snr_db"] is not None else 30) - 10) / 25, 0), 1)
+        reasons.append(f"Too little speech ({m['speech_s']:.1f}s < {min_speech_s:.0f}s); "
+                       "read the whole script")
+    if m["clipping_pct"] > HARD_CLIP_PCT:
+        reasons.append(f"Clipping on {m['clipping_pct']:.1f}% of samples is too heavy; "
+                       "lower the mic volume in your sound settings")
+    elif m["clipping_pct"] > IDEAL_CLIP_PCT:
+        tips.append("Slight clipping; a little lower mic volume would sound cleaner")
+    snr = m["snr_db"]
+    if snr is not None and snr < HARD_SNR_DB:
+        reasons.append(f"Too much background noise (SNR {snr:.0f} dB); move somewhere quieter")
+    elif snr is not None and snr < IDEAL_SNR_DB:
+        tips.append(f"Some background noise (SNR {snr:.0f} dB); a quieter room improves the clone")
+    if m["peak_dbfs"] < HARD_PEAK_DBFS:
+        reasons.append("Recording is almost silent; check the right microphone is selected")
+    elif m["peak_dbfs"] < IDEAL_PEAK_DBFS:
+        tips.append("Quiet recording; move a little closer to the microphone")
+    snr_part = 40 * min(max(((snr if snr is not None else 30) - 10) / 25, 0), 1)
     clip_part = 20 * max(1 - m["clipping_pct"] / 0.5, 0)
     ratio_part = 20 * min(ratio / 0.7, 1)
     len_part = 20 * min(m["speech_s"] / 10, 1)
-    return round(snr_part + clip_part + ratio_part + len_part, 1), reasons
+    return round(snr_part + clip_part + ratio_part + len_part, 1), reasons, tips
 
 
 @dataclass
@@ -91,7 +108,7 @@ def process(audio: np.ndarray, denoise: bool = True) -> Processed:
     probs = silero.frame_probs(audio)
     mask = silero.speech_mask(probs)
     m = measure(audio, mask)
-    s, reasons = score(m)
+    s, reasons, tips = score(m)
     clean = audio
     segs = silero.segments(mask)
     if segs:
@@ -115,7 +132,7 @@ def process(audio: np.ndarray, denoise: bool = True) -> Processed:
                            speech_ratio=m["speech_s"] / m["duration_s"] if m["duration_s"] else 0,
                            snr_db=m["snr_db"], clipping_pct=m["clipping_pct"],
                            peak_dbfs=m["peak_dbfs"], lufs=m["lufs"], score=s,
-                           accepted=not reasons, reasons=reasons)
+                           accepted=not reasons, reasons=reasons, tips=tips)
     seg_s = [(a * silero.FRAME / SR - offset, b * silero.FRAME / SR - offset) for a, b in segs]
     return Processed(clean.astype(np.float32), report, seg_s)
 
@@ -136,4 +153,5 @@ def fingerprint(audio: np.ndarray, frames: int = 100) -> np.ndarray:
 def is_near_duplicate(fp_a: np.ndarray, dur_a: float, fp_b: np.ndarray, dur_b: float) -> bool:
     if abs(dur_a - dur_b) > 0.05 * max(dur_a, dur_b) or fp_a.shape != fp_b.shape:
         return False
-    return float(fp_a @ fp_b) > 0.9
+    # 0.97: a re-encoded copy scores ~0.99, while re-reading the same script scores lower
+    return float(fp_a @ fp_b) > 0.97

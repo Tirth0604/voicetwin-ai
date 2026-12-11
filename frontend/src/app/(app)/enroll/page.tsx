@@ -1,6 +1,6 @@
 "use client"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Circle, Play, Square, Trash2, Upload } from "lucide-react"
+import { Circle, Play, RotateCcw, Square, Trash2, Upload } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Choice, Empty, PageHeader, Section, useProfiles } from "@/components/common"
@@ -19,7 +19,7 @@ type Consent = { id: string; kind: string; subject_name: string; granted_at: str
 type Script = { id: string; category: string; language: string; text: string }
 type Sample = {
   id: string; script_id: string | null; duration_s: number; quality_score: number | null; status: string
-  rejection_reason: string | null; held_out: boolean; quality: { speech_s?: number; snr_db?: number } | null
+  rejection_reason: string | null; held_out: boolean; quality: { speech_s?: number; snr_db?: number; tips?: string[] } | null
 }
 
 const err = (e: unknown) => toast.error((e as Error).message)
@@ -153,12 +153,28 @@ function RecordStep({ profileId }: { profileId: string }) {
     fd.append("held_out", String(heldOut))
     try {
       const s = await post<Sample>(`/voice/profiles/${profileId}/samples`, fd)
-      if (s.status === "accepted") toast.success(`Accepted, quality ${s.quality_score}`)
-      else toast.warning(`Rejected: ${s.rejection_reason}`)
+      const tips = s.quality?.tips ?? []
+      if (s.status === "accepted") toast.success(`Accepted, quality ${s.quality_score}`, { description: tips.join(" · ") || undefined })
+      else toast.warning("Not usable for cloning yet", { description: s.rejection_reason ?? undefined })
     } catch (e) { err(e) }
     setBusy(false)
+    refresh()
+  }
+
+  function refresh() {
     qc.invalidateQueries({ queryKey: ["samples", profileId] })
     qc.invalidateQueries({ queryKey: ["profiles"] })
+  }
+
+  async function recheck() {
+    setBusy(true)
+    try {
+      const out = await post<Sample[]>(`/voice/profiles/${profileId}/samples/recheck`)
+      const ok = out.filter((s) => s.status === "accepted").length
+      toast.success(`${ok} of ${out.length} earlier takes are now accepted`)
+    } catch (e) { err(e) }
+    setBusy(false)
+    refresh()
   }
 
   async function toggle() {
@@ -185,7 +201,7 @@ function RecordStep({ profileId }: { profileId: string }) {
           <Label className="flex items-center gap-2"><Switch aria-label="Keep for evaluation only" checked={heldOut} onCheckedChange={setHeldOut} /> Keep for evaluation only</Label>
         </div>
         {script && <p className="rounded-md bg-muted p-4 text-base leading-relaxed" data-testid="script">{script.text}</p>}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button onClick={toggle} disabled={busy} variant={rec ? "destructive" : "default"}>
             {rec ? <><Square /> Stop and upload</> : <><Circle /> Record</>}
           </Button>
@@ -193,6 +209,8 @@ function RecordStep({ profileId }: { profileId: string }) {
           <input ref={file} type="file" accept="audio/*" hidden
             onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f, f.name, false); e.target.value = "" }} />
           <Button variant="outline" disabled={busy} onClick={() => file.current?.click()}><Upload /> Upload a file</Button>
+          {samples.data?.some((s) => s.status === "rejected") &&
+            <Button variant="outline" disabled={busy} onClick={recheck}><RotateCcw /> Re-check rejected takes</Button>}
           {busy && <span className="text-sm text-muted-foreground">Analysing…</span>}
         </div>
         {samples.data?.length ? (
@@ -212,7 +230,7 @@ function RecordStep({ profileId }: { profileId: string }) {
                   <TableCell className="num text-right">{s.quality?.speech_s?.toFixed(1) ?? "—"} s</TableCell>
                   <TableCell className="num text-right">{s.quality?.snr_db?.toFixed(0) ?? "—"} dB</TableCell>
                   <TableCell className="num text-right">{s.quality_score ?? "—"}</TableCell>
-                  <TableCell className="max-w-64 truncate text-muted-foreground" title={s.rejection_reason ?? ""}>{s.rejection_reason}</TableCell>
+                  <TableCell className="max-w-64 truncate text-muted-foreground" title={s.rejection_reason ?? s.quality?.tips?.join(" · ") ?? ""}>{s.rejection_reason ?? s.quality?.tips?.join(" · ")}</TableCell>
                   <TableCell className="text-right">
                     <Button size="icon-sm" variant="ghost" aria-label="Play sample" onClick={() => play(s.id)}><Play /></Button>
                     <Button size="icon-sm" variant="ghost" aria-label="Delete sample"
