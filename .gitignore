@@ -16,3 +16,4 @@ data/
 *.m4a
 !benchmarks/fixtures/**
 *.egg-info/
+dump.rdb
