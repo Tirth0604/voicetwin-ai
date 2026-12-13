@@ -14,6 +14,7 @@ import jwt
 import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.agents.style import load_style
 from app.audio.vad.stream import StreamingSegmenter
 from app.auth.security import decode_token
 from app.core.config import get_settings
@@ -21,6 +22,7 @@ from app.database.session import SessionLocal
 from app.models.entities import ApiUsageRecord, Session, User
 from app.orchestration.fsm import InvalidTransition
 from app.orchestration.orchestrator import Orchestrator
+from app.orchestration.practice import PracticeCoach
 from app.sessions import registry
 from app.stt import router as stt
 from app.stt.providers.base import STTError
@@ -82,13 +84,14 @@ async def audio_ws(ws: WebSocket):
 
     async def start_agent(data: dict) -> None:
         from app.voice.cloning.service import synth_for_profile
-        app_mode = data.get("app_mode", "interview")
-        if app_mode not in ("interview", "meeting", "representative", "studio", "offline"):
+        app_mode = data.get("app_mode", "practice")
+        if app_mode not in ("practice", "meeting", "representative", "offline"):
+            # "interview"/"studio" (speaking answers to whoever asks, undisclosed) were removed
             raise ValueError("unknown app_mode")
-        synth = None
+        synth, prof = None, None
         async with SessionLocal() as db:
             sess = Session(user_id=user.id, mode=app_mode,
-                           ai_disclosed=app_mode == "representative",
+                           ai_disclosed=app_mode in ("representative", "meeting"),
                            config={k: data.get(k) for k in ("mode", "profile_id", "engine")})
             if data.get("profile_id"):
                 from app.core.config import get_settings
@@ -103,14 +106,19 @@ async def audio_ws(ws: WebSocket):
                 sess.voice_profile_id = prof.id
             db.add(sess)
             await db.commit()
-        o = Orchestrator(user, emit, mode=data.get("mode", "standard"), app_mode=app_mode,
-                         owner_name=data.get("owner_name") or "the owner", synth=synth,
-                         session_id=sess.id, require_approval=app_mode == "meeting",
-                         disclosed_ai=app_mode == "representative")
+            style_src = await load_style(db, user.id, prof)
+        common = dict(mode=data.get("mode", "standard"), synth=synth, session_id=sess.id,
+                      owner_name=data.get("owner_name") or "the owner", style_src=style_src)
+        if app_mode == "practice":
+            o = PracticeCoach(user, emit, kind=str(data.get("practice_kind") or "interview"),
+                              topic=str(data.get("practice_topic") or ""), **common)
+        else:
+            o = Orchestrator(user, emit, app_mode=app_mode, require_approval=app_mode == "meeting",
+                             disclosed_ai=app_mode == "representative", **common)
         agent["o"] = o
         await o.start()
         await emit({"type": "agent.ready", "session_id": str(sess.id),
-                    "speaks": synth is not None}, None)
+                    "speaks": synth is not None, "style": o.style}, None)
         if app_mode == "representative" and synth:
             await o.disclose()
 
@@ -188,6 +196,16 @@ async def audio_ws(ws: WebSocket):
                     except Exception as e:  # noqa: BLE001 - report setup failures to client
                         detail = getattr(e, "detail", None) or str(e)
                         await emit({"type": "error", "where": "agent", "message": detail}, None)
+            elif kind in ("next_question", "answer_done") and isinstance(o, PracticeCoach):
+                try:
+                    if kind == "next_question":  # an LLM call: don't hold up incoming audio
+                        t = asyncio.create_task(o.next_question())
+                        pending.add(t)
+                        t.add_done_callback(pending.discard)
+                    else:
+                        await o.finish_answer()
+                except InvalidTransition as e:
+                    await send({"type": "error", "where": "agent", "message": str(e)})
             elif kind in ("ask", "pause", "resume", "takeover", "release", "stop_speaking",
                           "approve") and o:
                 try:

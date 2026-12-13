@@ -10,6 +10,15 @@
 - **Representative mode is gated.** It needs a verified owner (a live random phrase plus a voice
   match) and a separate `representative_mode` consent. Every session opens with a spoken and
   on-screen AI disclosure. The meeting copilot speaks only drafts that the owner approved.
+- **Disclosure before the first word.** In meeting modes the disclosure is queued ahead of the
+  first answer in the same audio stream, so listeners always hear it first. It counts as given
+  only once its audio was fully sent; if it was cut off, it is repeated. There is no setting to
+  skip it.
+- **Practice is private.** Practice mode asks the questions itself and only the owner hears the
+  answers. The old "interview" mode, which spoke answers to whoever asked, was removed.
+- **Style matching, not evasion.** Answers copy the owner's own wording habits (fillers,
+  sentence length, openers, pace) learned from their own transcribed speech. Nothing is built to
+  hide that the voice is synthetic: exported audio stays labelled and meetings hear the disclosure.
 - **AI audio is labelled.** Every exported file carries an "AI-generated" WAV comment and an
   `X-Synthetic` header. Downloads are named `…-AI-generated.wav`.
 - **Not built, on purpose.** There is no hidden recording, no undisclosed impersonation, no

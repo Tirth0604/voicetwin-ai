@@ -9,6 +9,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 
 from app.agents.prompts import build_messages
+from app.agents.style import StyleSource
 from app.database.session import SessionLocal
 from app.llm import gateway
 from app.llm.routing.router import route
@@ -18,9 +19,13 @@ from app.orchestration.fsm import FSM, S
 from app.orchestration.question import detect
 from app.rag.retrieval.hybrid import search
 from app.tts.streaming.pipeline import SpeechPipeline
+from app.tts.streaming.text import SentenceSegmenter
 
 Emit = Callable[[dict, bytes | None], Awaitable[None]]
-SPEAK_MODES = {"interview", "representative", "studio"}
+SPEAK_MODES = {"representative", "practice"}
+# modes where other people hear the voice: the AI disclosure is spoken before anything else,
+# once per session, and there is no option to skip it
+DISCLOSE_MODES = {"meeting", "representative"}
 
 
 def _norm(t: str) -> str:
@@ -52,10 +57,10 @@ class EchoGuard:
 
 class Orchestrator:
     def __init__(self, user: User, emit: Emit, *, mode: str = "standard",
-                 app_mode: str = "interview", owner_name: str = "the owner",
+                 app_mode: str = "practice", owner_name: str = "the owner",
                  synth: Callable[[str], Awaitable[bytes]] | None = None,
                  session_id: uuid.UUID | None = None, require_approval: bool = False,
-                 disclosed_ai: bool = False):
+                 disclosed_ai: bool = False, style_src: StyleSource | None = None):
         self.user, self.emit, self.mode, self.app_mode = user, emit, mode, app_mode
         self.owner_name, self.synth, self.session_id = owner_name, synth, session_id
         self.require_approval, self.disclosed_ai = require_approval, disclosed_ai
@@ -71,6 +76,11 @@ class Orchestrator:
         self.conversation_id: uuid.UUID | None = None
         self.drafts: dict[str, str] = {}
         self._transitions: list[asyncio.Task] = []
+        self.style_src = style_src or StyleSource([])
+        self.style, self.excerpts = self.style_src.build()
+        self.disclosed = False
+        self._disclosure_last_seq: int | None = None
+        self.text_done = asyncio.Event()  # set once an answer's text is complete (speech may go on)
 
     def _changed(self, old: S, new: S, reason: str) -> None:
         self._transitions.append(asyncio.ensure_future(self.emit(
@@ -143,17 +153,32 @@ class Orchestrator:
         await self.emit(ev, None)
         return {"action": action, "question": text}
 
-    async def disclose(self) -> None:
-        """Mode 4 always opens with a spoken and on-screen AI disclosure."""
-        text = (f"Hi, this is an AI voice assistant speaking on behalf of {self.owner_name}, "
+    def disclosure_text(self) -> str:
+        return (f"Hi, this is an AI voice assistant speaking on behalf of {self.owner_name}, "
                 f"using a synthetic version of their voice. {self.owner_name} can take over at "
                 "any time and will confirm any commitments personally.")
-        await self.emit({"type": "disclosure", "text": text}, None)
+
+    async def disclose(self) -> None:
+        """Representative mode opens with the spoken and on-screen AI disclosure on joining."""
         self.fsm.to(S.TRANSCRIBING, "disclosure")
         self.fsm.to(S.QUESTION_READY, "disclosure")
         self.fsm.to(S.GENERATING, "disclosure")
-        self.task = asyncio.create_task(self._speak_text(text))
+        self.task = asyncio.create_task(self._speak_text(""))
         await self.task
+
+    async def _open_pipeline(self) -> SpeechPipeline:
+        """Every spoken turn goes through here. In meeting modes the disclosure is queued first,
+        so its audio always reaches listeners before any answer audio. It counts as given only
+        once its last chunk was sent; an interrupted disclosure is repeated next time."""
+        self.pipeline = SpeechPipeline(self.synth, self._on_audio)
+        if self.app_mode in DISCLOSE_MODES and not self.disclosed:
+            text = self.disclosure_text()
+            seg = SentenceSegmenter()
+            n = len(seg.feed(text + " ")) + len(seg.flush())
+            self._disclosure_last_seq = n - 1
+            await self.emit({"type": "disclosure", "text": text}, None)
+            await self.pipeline.feed(text + " ")
+        return self.pipeline
 
     # ---- controls -------------------------------------------------------------------
     async def interrupt(self, reason: str) -> None:
@@ -166,6 +191,7 @@ class Orchestrator:
         if self.pipeline:
             self.pipeline.cancel()
             self.pipeline = None
+        self._disclosure_last_seq = None  # a cut-off disclosure doesn't count
         await self.emit({"type": "playback.stop", "reason": reason}, None)
         if self.fsm.state in (S.GENERATING, S.SPEAKING, S.QUESTION_READY):
             self.fsm.to(S.CANCELLED, reason)
@@ -194,15 +220,21 @@ class Orchestrator:
 
     async def approve(self, draft_id: str, edited_text: str | None = None) -> None:
         text = edited_text or self.drafts.pop(draft_id, None)
-        if text is None or not self.synth:
+        if text is None or not self.synth or self.fsm.state == S.PAUSED:
             return
+        if self.fsm.state == S.SPEAKING:  # a previous approved answer: the new one replaces it
+            await self.interrupt("new approved answer")
+        elif self.task and not self.task.done():  # the drafting turn is still wrapping up
+            await self.task
+        if self.fsm.state != S.LISTENING:
+            self.fsm.to(S.LISTENING, "ready")
         self.fsm.to(S.TRANSCRIBING, "owner approved draft")
         self.fsm.to(S.QUESTION_READY, "owner approved")
         self.fsm.to(S.GENERATING, "approved draft")
         self.task = asyncio.create_task(self._speak_text(text))
 
     # ---- answering ------------------------------------------------------------------
-    async def _answer(self, question: str, t0: float) -> None:
+    async def _answer(self, question: str, t0: float, note: str | None = None) -> None:
         try:
             self.fsm.to(S.GENERATING, "answering")
             rt = route(question, self.mode)
@@ -210,15 +242,18 @@ class Orchestrator:
                 hits = await search(db, self.user.id, question, k=4)
             t_ret = time.perf_counter()
             msgs = build_messages(self.owner_name, self.mode, question, hits, self.history,
-                                  self.summary, disclosed_ai=self.disclosed_ai)
+                                  self.summary, self.style, disclosed_ai=self.disclosed_ai,
+                                  excerpts=self.excerpts)
+            if note:
+                msgs[-1]["content"] += f"\n\n{note}"
             speak = self.synth is not None and self.app_mode in SPEAK_MODES and \
                 not self.require_approval
             if speak:
-                self.pipeline = SpeechPipeline(self.synth, self._on_audio)
+                await self._open_pipeline()
             parts, done, t_first = [], None, None
             async for ev in gateway.generate(self.user, msgs, question, self.mode,
                                              session_id=self.session_id,
-                                             use_cache=not hits and not rt.personal):
+                                             use_cache=not hits and not rt.personal and not note):
                 if isinstance(ev, gateway.Done):
                     done = ev
                     continue
@@ -239,6 +274,7 @@ class Orchestrator:
                              "retrieval_ms": round((t_ret - t0) * 1000),
                              "llm_ttft_ms": round((t_first - t0) * 1000) if t_first else None,
                              "speak": speak}, None)
+            self.text_done.set()
             self.history += [{"role": "user", "content": question},
                              {"role": "assistant", "content": answer}]
             await self._store("assistant", answer, sources=sources)
@@ -268,7 +304,7 @@ class Orchestrator:
             self.fsm.to(S.LISTENING, "recovered")
 
     async def _speak_text(self, text: str) -> None:
-        self.pipeline = SpeechPipeline(self.synth, self._on_audio)
+        await self._open_pipeline()
         await self.pipeline.feed(text + " ")
         await self.pipeline.finish()
         self.pipeline = None
@@ -280,6 +316,9 @@ class Orchestrator:
             self.fsm.to(S.SPEAKING, "first audio")
         self.echo.spoke(meta["text"])
         await self.emit(meta, wav)
+        if self._disclosure_last_seq is not None and meta.get("seq", -1) >= \
+                self._disclosure_last_seq:
+            self.disclosed, self._disclosure_last_seq = True, None
 
     async def _store(self, role: str, text: str, speaker_label: str | None = None,
                      sources: list | None = None) -> None:

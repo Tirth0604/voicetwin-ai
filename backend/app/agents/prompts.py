@@ -19,11 +19,16 @@ MODES = {
 UNKNOWN = "I'm not sure about that one"
 
 
-def system_prompt(owner_name: str, mode: str, style: dict | None, disclosed_ai: bool) -> str:
-    style_txt = ""
+def system_prompt(owner_name: str, mode: str, style: dict | None, disclosed_ai: bool,
+                  excerpts: list[str] | None = None) -> str:
+    style_txt = ("Say it the way the owner really talks out loud, not like polished writing: "
+                 "first person, natural spoken rhythm. ")
     if style:
-        style_txt = ("Match the owner's speaking style: "
-                     + "; ".join(f"{k}: {v}" for k, v in style.items()) + ". ")
+        style_txt += ("Match the owner's speaking style: "
+                      + "; ".join(f"{k}: {v}" for k, v in style.items()) + ". ")
+    if excerpts:
+        style_txt += ("Verbatim excerpts of the owner's own speech (copy their wording habits, "
+                      "never their facts): " + " | ".join(f'"{e}"' for e in excerpts) + " ")
     who = (f"You are an AI voice assistant speaking on behalf of {owner_name}, and the "
            "listeners know you are an AI." if disclosed_ai else
            f"You draft answers for {owner_name} to review or practice; write in first person "
@@ -50,8 +55,9 @@ def context_block(hits: list[Hit]) -> str:
 
 def build_messages(owner_name: str, mode: str, question: str, hits: list[Hit],
                    history: list[dict], summary: str | None, style: dict | None = None,
-                   disclosed_ai: bool = False) -> list[dict]:
-    msgs = [{"role": "system", "content": system_prompt(owner_name, mode, style, disclosed_ai)}]
+                   disclosed_ai: bool = False, excerpts: list[str] | None = None) -> list[dict]:
+    msgs = [{"role": "system",
+             "content": system_prompt(owner_name, mode, style, disclosed_ai, excerpts)}]
     if summary:
         msgs.append({"role": "system", "content": f"Conversation so far (summary): {summary}"})
     msgs += history[-6:]  # recent turns verbatim; older ones live in the summary

@@ -5,9 +5,10 @@ export default function Page() {
   return (
     <>
       <PageHeader title="Meeting copilot">
-        Drafts answers to questions asked in your meeting. Nothing is spoken until you approve a draft.
+        Hears questions in your meeting (microphone or the meeting tab) and answers in your voice. Before it says
+        anything, it always tells the meeting it is your AI assistant. That disclosure can&apos;t be turned off.
       </PageHeader>
-      <LiveAgent fixedMode="meeting" defaultAnswerMode="meeting" />
+      <LiveAgent modes={["meeting", "representative"]} defaultAnswerMode="meeting" />
     </>
   )
 }
