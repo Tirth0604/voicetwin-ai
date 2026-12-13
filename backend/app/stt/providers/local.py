@@ -28,7 +28,10 @@ class LocalWhisperSTT:
 
     def _run(self, audio, language, prompt):
         segs, info = _model(self.model).transcribe(audio, language=language, beam_size=1,
-                                                   initial_prompt=prompt, vad_filter=False)
+                                                   initial_prompt=prompt, vad_filter=False,
+                                                   # timestamp mode can end the transcript after a
+                                                   # short heading and drop the rest of the speech
+                                                   without_timestamps=True)
         segs = list(segs)
         return segs, info
 

@@ -58,13 +58,18 @@ Every resource is scoped to its owner: another user's id returns 404, never 403,
 
 ## WebSocket `/ws/audio?token=<access token>`
 Client → server:
-- `{"type":"start","language":"en","stt":"groq"|"local","agent":true,"app_mode":"interview"|"meeting"|"representative","mode":"short"|"standard"|…,"profile_id":…,"engine":…,"owner_name":…}`
+- `{"type":"start","language":"en","stt":"groq"|"local","agent":true,"app_mode":"practice"|"meeting"|"representative","mode":"short"|"standard"|…,"profile_id":…,"engine":…,"owner_name":…,"practice_kind":"interview"|"meeting","practice_topic":…}`
 - binary frames: 16 kHz mono PCM16 little-endian (≤ 64 kB each)
 - `{"type":"ask","text":…}` typed question · `pause` · `resume` · `takeover` · `release` · `stop_speaking` · `{"type":"approve","draft_id":…,"text":…}` · `ping` · `stop`
+- practice only: `next_question` (the agent asks) · `answer_done` (coach the answer heard so far; `ask` carries a typed answer)
 
 Server → client (JSON): `ready`, `level`, `speech_start`, `speech_end`, `transcript.final`, `agent.ready`,
 `state` (FSM), `turn` (decision: answering / not_a_question / duplicate_ignored / …), `answer.delta`,
 `answer.done` (model, usage, cost, sources, latencies), `approval.required`, `disclosure`,
-`playback.stop`, `takeover`, `emergency_stop`, `error`, `stopped`.
+`playback.stop`, `takeover`, `emergency_stop`, `error`, `stopped`; practice adds `practice.question`,
+`practice.heard` (the owner's answer so far) and `practice.feedback` (`score` 1–10, `strengths`,
+`improvements`, `summary`). `agent.ready` carries the `style` traits learned from the owner's speech.
+In `meeting` and `representative` modes the first spoken audio of a session is always the AI
+disclosure (`disclosure` event, then its audio); if it is cut off it is repeated before the next answer.
 `audio.chunk` is a JSON header with `bytes: n` immediately followed by one binary WAV frame.
 Close code 4401 = bad token, 4000 = emergency stop.

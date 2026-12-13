@@ -4,11 +4,11 @@ import { LiveAgent } from "@/components/live-agent"
 export default function Page() {
   return (
     <>
-      <PageHeader title="Mock interview">
-        Practice: ask yourself interview questions out loud or type them, and hear how your twin would answer from
-        your resume and projects. For practice only, not for live interviews.
+      <PageHeader title="Practice">
+        The agent plays an interviewer or a meeting colleague and asks you questions out loud. Answer in your own words,
+        then hear a model answer in your cloned voice and style, with feedback. Only you hear it.
       </PageHeader>
-      <LiveAgent fixedMode="interview" defaultAnswerMode="behavioral" />
+      <LiveAgent fixedMode="practice" defaultAnswerMode="behavioral" />
     </>
   )
 }

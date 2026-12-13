@@ -1,8 +1,14 @@
-/** Microphone -> 16 kHz mono PCM16 frames (what /ws/audio expects), plus an analyser for the waveform. */
-export async function openMic(onFrame: (pcm: ArrayBuffer) => void) {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-  })
+/** Microphone, or a shared meeting tab/window ("tab"), -> 16 kHz mono PCM16 frames (what /ws/audio
+ * expects), plus an analyser for the waveform. */
+export async function openMic(onFrame: (pcm: ArrayBuffer) => void, source: "mic" | "tab" = "mic") {
+  const stream = source === "tab"
+    // browsers only share tab audio together with video; the video track is dropped right away
+    ? await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
+    : await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    })
+  stream.getVideoTracks().forEach((t) => t.stop())
+  if (!stream.getAudioTracks().length) throw new Error("no audio shared: tick \"Share tab audio\" in the picker")
   const ctx = new AudioContext({ sampleRate: 16000 }) // the browser resamples the mic for us
   await ctx.audioWorklet.addModule("/pcm-worklet.js")
   const src = ctx.createMediaStreamSource(stream)

@@ -8,7 +8,7 @@ export default function Page() {
         Listens, detects questions, answers from your knowledge base, and optionally speaks in your enrolled voice.
         Use only where everyone present knows an AI is assisting.
       </PageHeader>
-      <LiveAgent />
+      <LiveAgent modes={["representative", "meeting", "practice"]} />
     </>
   )
 }

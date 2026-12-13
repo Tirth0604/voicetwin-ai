@@ -32,7 +32,7 @@ const NAV = [
     label: "Agent",
     items: [
       { href: "/live", title: "Live agent", icon: Radio },
-      { href: "/interview", title: "Mock interview", icon: Briefcase },
+      { href: "/interview", title: "Practice", icon: Briefcase },
       { href: "/meeting", title: "Meeting copilot", icon: Users },
       { href: "/kb", title: "Knowledge base", icon: BookOpen },
       { href: "/history", title: "History", icon: History },

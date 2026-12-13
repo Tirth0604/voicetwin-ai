@@ -119,7 +119,7 @@ async def orch(client, tmp_path, monkeypatch):
 
     async def emit(ev, wav):
         events.append((time.perf_counter(), ev, wav))
-    o = Orchestrator(user, emit, mode="standard", app_mode="interview",
+    o = Orchestrator(user, emit, mode="standard", app_mode="practice",
                      owner_name="Alex Rivera", synth=await _silence_synth())
     await o.start()
     yield o, events

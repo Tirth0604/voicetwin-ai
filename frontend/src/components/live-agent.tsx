@@ -1,5 +1,5 @@
 "use client"
-import { Hand, Mic, MicOff, Pause, Play, Send, Square, VolumeX } from "lucide-react"
+import { CheckCheck, Hand, Mic, MicOff, Pause, Play, Send, SkipForward, Square, VolumeX } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Choice, ProfilePicker, Stat } from "@/components/common"
@@ -16,14 +16,24 @@ import { WS, usd } from "@/lib/api"
 import { ChunkPlayer, openMic } from "@/lib/audio"
 import { useAuth } from "@/lib/store"
 
-export type AppMode = "interview" | "meeting" | "representative"
+export type AppMode = "practice" | "meeting" | "representative"
 
 const ANSWER_MODES = ["short", "standard", "detailed", "technical", "behavioral", "hr", "meeting", "general"]
-const APP_MODES = [
-  { value: "interview", label: "Interview (agent speaks)" },
-  { value: "meeting", label: "Meeting copilot (you approve)" },
-  { value: "representative", label: "Disclosed AI representative" },
+const APP_MODES: { value: AppMode; label: string }[] = [
+  { value: "practice", label: "Practice (agent asks you)" },
+  { value: "meeting", label: "Meeting: you approve each answer" },
+  { value: "representative", label: "Meeting: answers automatically (disclosed AI)" },
 ]
+const AUTO_FINISH_MS = 3000
+
+type Feedback = { score: number | null; strengths: string[]; improvements: string[]; summary: string }
+
+/** The practice interviewer reads questions in a generic browser voice, never the owner's. */
+function sayAsInterviewer(text: string) {
+  if (typeof window === "undefined" || !window.speechSynthesis) return
+  window.speechSynthesis.cancel()
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(text))
+}
 
 type Line = { who: "them" | "you" | "agent"; text: string; meta?: string }
 type Answer = {
@@ -37,9 +47,18 @@ type Answer = {
   sources?: { title: string; heading: string | null }[]
 }
 
-export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixedMode?: AppMode; defaultAnswerMode?: string }) {
+export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: {
+  fixedMode?: AppMode; modes?: AppMode[]; defaultAnswerMode?: string
+}) {
   const token = useAuth((s) => s.access)
-  const [appMode, setAppMode] = useState<AppMode>(fixedMode ?? "interview")
+  const [appMode, setAppMode] = useState<AppMode>(fixedMode ?? modes?.[0] ?? "practice")
+  const [practiceKind, setPracticeKind] = useState("interview")
+  const [practiceTopic, setPracticeTopic] = useState("")
+  const [autoFinish, setAutoFinish] = useState(true)
+  const [source, setSource] = useState<"mic" | "tab">("mic")
+  const [heard, setHeard] = useState("")
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
+  const [style, setStyle] = useState<Record<string, string>>({})
   const [answerMode, setAnswerMode] = useState(defaultAnswerMode)
   const [profile, setProfile] = useState<string | null>(null)
   const [engine, setEngine] = useState("auto")
@@ -68,6 +87,10 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
   const player = useRef(new ChunkPlayer())
   const canvas = useRef<HTMLCanvasElement>(null)
   const raf = useRef(0)
+  const finishTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const autoFinishRef = useRef(autoFinish)
+  autoFinishRef.current = autoFinish
+  const practice = appMode === "practice"
 
   useEffect(() => {
     player.current.onPlaying = setSpeaking
@@ -108,6 +131,7 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
         break
       case "speech_start":
         setHearing(true)
+        clearTimeout(finishTimer.current) // still talking
         break
       case "speech_end":
         setHearing(false)
@@ -149,6 +173,24 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
         break
       case "agent.ready":
         setVoiceOn(ev.speaks)
+        setStyle(ev.style ?? {})
+        if (appMode === "practice") send({ type: "next_question" })
+        break
+      case "practice.question":
+        setQuestion({ text: ev.text, intent: `question ${ev.n}` })
+        setHeard("")
+        setFeedback(null)
+        setAnswer(null)
+        setLines((l) => [...l, { who: "them", text: ev.text, meta: ev.kind === "meeting" ? "colleague" : "interviewer" }])
+        sayAsInterviewer(ev.text)
+        break
+      case "practice.heard":
+        setHeard(ev.text)
+        clearTimeout(finishTimer.current)
+        if (autoFinishRef.current) finishTimer.current = setTimeout(() => send({ type: "answer_done" }), AUTO_FINISH_MS)
+        break
+      case "practice.feedback":
+        setFeedback(ev as Feedback)
         break
       case "emergency_stop":
         toast.warning("Emergency stop: session ended")
@@ -177,12 +219,14 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
       sock.send(JSON.stringify({
         type: "start", agent: true, language: "en", stt, app_mode: appMode, mode: answerMode,
         profile_id: profile, engine: engine === "auto" ? null : engine, owner_name: ownerName || null,
+        practice_kind: practiceKind, practice_topic: practiceTopic,
       }))
       setConn("live")
       setFsm("listening")
       if (useMic) {
         try {
-          mic.current = await openMic((pcm) => sock.readyState === WebSocket.OPEN && sock.send(pcm))
+          mic.current = await openMic((pcm) => sock.readyState === WebSocket.OPEN && sock.send(pcm),
+            practice ? "mic" : source)
           raf.current = requestAnimationFrame(draw)
         } catch (e) {
           toast.error(`Microphone unavailable: ${(e as Error).message}. Typed questions still work.`)
@@ -198,6 +242,8 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
   }
 
   async function stop() {
+    clearTimeout(finishTimer.current)
+    if (typeof window !== "undefined") window.speechSynthesis?.cancel()
     player.current.stop()
     send({ type: "stop" })
     await closeMic()
@@ -211,7 +257,16 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
     if (!typed.trim()) return
     setLines((l) => [...l, { who: "you", text: typed, meta: "typed" }])
     send({ type: "ask", text: typed })
+    if (practice) {
+      clearTimeout(finishTimer.current)
+      send({ type: "answer_done" })
+    }
     setTyped("")
+  }
+
+  function finishAnswer() {
+    clearTimeout(finishTimer.current)
+    send({ type: "answer_done" })
   }
 
   const live = conn === "live"
@@ -253,13 +308,25 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
               <Button variant="outline" disabled={!live} onClick={() => { player.current.stop(); send({ type: "stop_speaking" }) }}>
                 <VolumeX /> Stop speaking
               </Button>
-              <Button variant={aiEnabled ? "outline" : "secondary"} disabled={!live}
-                onClick={() => send({ type: aiEnabled ? "takeover" : "release" })}>
-                <Hand /> {aiEnabled ? "Take over" : "Hand back to AI"}
-              </Button>
+              {practice ? (
+                <>
+                  <Button variant="secondary" disabled={!live || !question} onClick={finishAnswer}>
+                    <CheckCheck /> I&apos;m done answering
+                  </Button>
+                  <Button variant="outline" disabled={!live} onClick={() => send({ type: "next_question" })}>
+                    <SkipForward /> Next question
+                  </Button>
+                </>
+              ) : (
+                <Button variant={aiEnabled ? "outline" : "secondary"} disabled={!live}
+                  onClick={() => send({ type: aiEnabled ? "takeover" : "release" })}>
+                  <Hand /> {aiEnabled ? "Take over" : "Hand back to AI"}
+                </Button>
+              )}
             </div>
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); ask() }}>
-              <Input aria-label="Type a question" placeholder="Type a question instead of speaking"
+              <Input aria-label={practice ? "Type your answer" : "Type a question"}
+                placeholder={practice ? "Type your answer instead of speaking" : "Type a question instead of speaking"}
                 value={typed} onChange={(e) => setTyped(e.target.value)} disabled={!live} />
               <Button type="submit" variant="secondary" disabled={!live || !typed.trim()}><Send /> Ask</Button>
             </form>
@@ -268,7 +335,7 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
 
         <div className="grid gap-4 md:grid-cols-2">
           <Card>
-            <CardHeader><CardTitle>Detected question</CardTitle></CardHeader>
+            <CardHeader><CardTitle>{practice ? "Question for you" : "Detected question"}</CardTitle></CardHeader>
             <CardContent className="text-sm" data-testid="question">
               {question ? (
                 <>
@@ -282,7 +349,7 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
             </CardContent>
           </Card>
           <Card>
-            <CardHeader><CardTitle>Answer</CardTitle></CardHeader>
+            <CardHeader><CardTitle>{practice ? "Model answer in your voice" : "Answer"}</CardTitle></CardHeader>
             <CardContent className="flex flex-col gap-2 text-sm" data-testid="answer">
               {answer ? <p className="whitespace-pre-wrap">{answer.text || "…"}</p> : <span className="text-muted-foreground">Nothing yet</span>}
               {answer?.sources && answer.sources.length > 0 && (
@@ -293,6 +360,39 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
             </CardContent>
           </Card>
         </div>
+
+        {practice && (
+          <div className="grid gap-4 md:grid-cols-2">
+            <Card>
+              <CardHeader><CardTitle>Your answer</CardTitle></CardHeader>
+              <CardContent className="text-sm" data-testid="heard">
+                {heard ? <p>{heard}</p> : <span className="text-muted-foreground">Answer out loud after the question</span>}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="flex items-center gap-2">
+                <CardTitle>Feedback</CardTitle>
+                {feedback?.score != null && <Badge>{feedback.score}/10</Badge>}
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2 text-sm" data-testid="feedback">
+                {feedback ? (
+                  <>
+                    {feedback.summary && <p>{feedback.summary}</p>}
+                    {feedback.strengths.length > 0 && (
+                      <ul className="list-disc pl-5">{feedback.strengths.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                    )}
+                    {feedback.improvements.length > 0 && (
+                      <>
+                        <span className="text-xs text-muted-foreground">To improve</span>
+                        <ul className="list-disc pl-5">{feedback.improvements.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                      </>
+                    )}
+                  </>
+                ) : <span className="text-muted-foreground">Comes after your answer</span>}
+              </CardContent>
+            </Card>
+          </div>
+        )}
 
         {draft && (
           <Card>
@@ -334,7 +434,33 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
           <CardContent className="flex flex-col gap-3">
             {!fixedMode && (
               <Field label="Mode">
-                <Choice label="Mode" className="w-full" value={appMode} onChange={(v) => setAppMode(v as AppMode)} items={APP_MODES} />
+                <Choice label="Mode" className="w-full" value={appMode} onChange={(v) => setAppMode(v as AppMode)}
+                  items={APP_MODES.filter((m) => !modes || modes.includes(m.value))} />
+              </Field>
+            )}
+            {practice ? (
+              <>
+                <Field label="Practice for">
+                  <Choice label="Practice for" className="w-full" value={practiceKind} onChange={setPracticeKind} items={[
+                    { value: "interview", label: "An interview" },
+                    { value: "meeting", label: "A meeting" },
+                  ]} />
+                </Field>
+                <Field label={practiceKind === "interview" ? "Role" : "Meeting topic"}>
+                  <Input aria-label="Practice topic" value={practiceTopic} onChange={(e) => setPracticeTopic(e.target.value)}
+                    placeholder={practiceKind === "interview" ? "e.g. ML engineer at a startup" : "e.g. Q3 roadmap review"} />
+                </Field>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="auto-finish">Coach me when I pause</Label>
+                  <Switch id="auto-finish" aria-label="Coach me when I pause" checked={autoFinish} onCheckedChange={setAutoFinish} />
+                </div>
+              </>
+            ) : (
+              <Field label="Listen to">
+                <Choice label="Listen to" className="w-full" value={source} onChange={(v) => setSource(v as "mic" | "tab")} items={[
+                  { value: "mic", label: "Microphone" },
+                  { value: "tab", label: "Meeting tab or window audio" },
+                ]} />
               </Field>
             )}
             <Field label="Answer style">
@@ -375,7 +501,8 @@ export function LiveAgent({ fixedMode, defaultAnswerMode = "standard" }: { fixed
             <Stat label="First token" value={answer?.llm_ttft_ms == null ? "—" : `${answer.llm_ttft_ms} ms`} />
             <Stat label="Retrieval" value={answer?.retrieval_ms == null ? "—" : `${answer.retrieval_ms} ms`} />
             <Stat label="Model" value={<span className="text-sm">{answer?.model ?? "—"}</span>} hint={answer?.cache ? `cache: ${answer.cache}` : undefined} />
-            <Stat label="Voice" value={<span className="text-sm">{voiceOn ? "on" : "text only"}</span>} />
+            <Stat label="Voice" value={<span className="text-sm">{voiceOn ? "on" : "text only"}</span>}
+              hint={Object.keys(style).length ? `style: ${Object.keys(style).join(", ")}` : undefined} />
             <Stat label="Tokens" value={`${totals.inTok}/${totals.outTok}`} hint="in / out" />
             <Stat label="Session cost" value={usd(totals.cost)} hint={`${totals.turns} answers`} />
           </CardContent>

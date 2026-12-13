@@ -21,8 +21,9 @@ for the design, verified providers and per-phase acceptance criteria.
 | 13 Security + privacy | done — owner verification (liveness phrase + ECAPA), representative-mode gate, emergency stop, export, full deletion, retention job, cross-user access sweep, synthetic-audio labelling |
 | 14 Testing, load, latency | done — 92 backend tests + 18 Playwright flows pass. CPU latency in [LATENCY.md](benchmarks/results/LATENCY.md): first LLM token p50 1.1 s, Groq STT 1.1 s, cloned-voice first audio p50 9.9 s on CPU (GPU not measured). Load: 8 concurrent users, 23/24 answered; the miss was Groq free-tier tokens-per-minute |
 | 15 Docker + docs | done — compose with CPU/GPU profiles (4 images built, CPU stack verified in containers), [API](docs/api.md), [troubleshooting](docs/troubleshooting.md), [limitations](docs/limitations.md), [security](docs/security-privacy.md), [production readiness](docs/production-readiness.md) |
+| 16 Practice + live meetings | done — practice mode (agent asks as interviewer or colleague, hears your spoken answer, coaches it, speaks a model answer in your cloned voice); meeting answers always open with a spoken AI disclosure that can't be skipped; answers copy your own wording habits learned from your transcribed speech; meeting tab audio as input. Real run: [practice_meeting_e2e.py](benchmarks/practice_meeting_e2e.py) |
 
-**Honest score: [77 / 100](docs/evaluation.md).** Biggest gaps: live cloned voice is not real time on CPU (first audio p50 9.9 s), GPU unmeasured, no human ratings, interview/meeting extras missing.
+**Honest score: [77 / 100](docs/evaluation.md).** Biggest gaps: live cloned voice is not real time on CPU (first audio p50 9.9 s), GPU unmeasured, no human ratings, no meeting summaries or action items.
 
 ## Run
 ```bash

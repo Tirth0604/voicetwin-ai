@@ -193,9 +193,15 @@ test("meeting copilot drafts and waits for approval", async () => {
   await page.getByRole("button", { name: "End session" }).click()
 })
 
-test("mock interview page and emergency stop", async () => {
-  await nav("Mock interview")
+test("practice asks a question, coaches a typed answer, and emergency stop", async () => {
+  await nav("Practice")
+  await lbl("Practice topic").fill("ML engineer")
   await liveSession({ mic: false })
+  await expect(tid("question")).toContainText("?", { timeout: 60_000 })
+  await lbl("Type your answer").fill("I built a voice agent that answers in my own voice.")
+  await page.getByRole("button", { name: "Ask" }).click()
+  await expect(tid("feedback")).toContainText(/\/10|improve/i, { timeout: 60_000 })
+  await expect(tid("answer")).not.toContainText("Nothing yet")
   await page.getByRole("button", { name: "Emergency stop" }).click()
   await expect(txt(/Stopped 1 live session/)).toBeVisible()
   await expect(tid("conn")).toHaveText("off")
@@ -204,7 +210,7 @@ test("mock interview page and emergency stop", async () => {
 test("history lists sessions and their conversation", async () => {
   await nav("History")
   const rows = page.getByRole("button", { name: /\d/ })
-  await expect(rows).toHaveCount(5) // mic check, typed Q&A, spoken answer, meeting, interview (newest first)
+  await expect(rows).toHaveCount(5) // mic check, typed Q&A, spoken answer, meeting, practice (newest first)
   await rows.nth(3).click() // the typed Q&A session
   await expect(tid("conversation")).toContainText(/Where did you work/)
 })

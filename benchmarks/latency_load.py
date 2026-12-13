@@ -2,8 +2,8 @@
 
 Measures, over HTTP/WebSocket exactly as the frontend uses them:
   * end of speech -> final transcript, per STT provider (LibriSpeech clips, WER too)
-  * typed question -> first LLM token and -> full answer (text-only agent)
-  * typed question -> first synthesized audio chunk (agent speaking with a cloned voice)
+  * practice answer handed in -> first LLM token and -> full model answer (text-only agent)
+  * practice answer handed in -> first synthesized audio chunk (cloned voice)
   * concurrency: N users asking at once (time to first token, errors) and parallel KB searches
 
 Usage: python benchmarks/latency_load.py --api http://localhost:8000 [--users 8]
@@ -117,13 +117,19 @@ async def agent_turns(api: str, user: dict, questions: list[str], profile: str |
     ttft, total, first_audio, errors = [], [], [], []
     async with websockets.connect(ws_url(api, user["token"]), max_size=None) as ws:
         await recv_json(ws, {"ready"})
-        await ws.send(json.dumps({"type": "start", "agent": True, "app_mode": "interview",
+        await ws.send(json.dumps({"type": "start", "agent": True, "app_mode": "practice",
                                   "mode": "short", "profile_id": profile, "engine": engine,
                                   "owner_name": "Alex"}))
         await recv_json(ws, {"agent.ready"})
         for q in questions:
-            t0 = time.perf_counter()
+            # practice: the agent asks, the benchmark question is sent as the typed answer, and
+            # the clock starts when the answer is handed in for coaching
+            await ws.send(json.dumps({"type": "next_question"}))
+            await recv_json(ws, {"practice.question"})
             await ws.send(json.dumps({"type": "ask", "text": q}))
+            await recv_json(ws, {"practice.heard"})
+            t0 = time.perf_counter()
+            await ws.send(json.dumps({"type": "answer_done"}))
             got_token = got_audio = done = None
             try:
                 while True:
@@ -138,9 +144,6 @@ async def agent_turns(api: str, user: dict, questions: list[str], profile: str |
                         got_audio = now
                     elif ev["type"] == "error":
                         errors.append(ev.get("message"))
-                        break
-                    elif ev["type"] == "turn" and ev["action"] != "answering":
-                        errors.append(f"not answered: {ev['action']}")
                         break
                     elif ev["type"] == "answer.done":
                         total.append(now)
@@ -244,10 +247,10 @@ def render(r: dict, fname: str) -> str:
              "| Stage | n | p50 ms | p95 ms |", "|---|---|---|---|"]
     for p, s in r["stt"].items():
         lines.append(row(f"STT {p}: end of speech → final transcript (WER {s['wer']:.1%})", s))
-    lines.append(row("Typed question → first LLM token", r["agent_text"]["first_token"]))
-    lines.append(row("Typed question → full text answer", r["agent_text"]["answer_done"]))
+    lines.append(row("Practice answer handed in → first LLM token", r["agent_text"]["first_token"]))
+    lines.append(row("Practice answer handed in → full text answer", r["agent_text"]["answer_done"]))
     v = r["agent_voice_chatterbox"]
-    lines.append(row("Typed question → first cloned-voice audio (Chatterbox, CPU)", v["first_audio"]))
+    lines.append(row("Practice answer handed in → first cloned-voice audio (Chatterbox, CPU)", v["first_audio"]))
     lines.append(row(f"KB search, {r['kb_search_parallel']['concurrent']} in parallel",
                      r["kb_search_parallel"]))
     ld = r["load"]
