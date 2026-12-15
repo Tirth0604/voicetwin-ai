@@ -5,20 +5,16 @@ import soundfile as sf
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.voice import _owned
 from app.auth.deps import current_user
 from app.core.config import get_settings
 from app.database.session import get_db
-from app.models.entities import ConsentRecord, LatencyMeasurement, User, VoiceProfile, VoiceSample
+from app.models.entities import LatencyMeasurement, User
 from app.security.audit import audit
-from app.security.crypto import unwrap_data_key
-from app.storage import encrypted as store
-from app.tts.providers.base import Reference
 from app.tts.providers.worker import TTSUnavailable, get_provider
-from app.voice.cloning import references
+from app.tts.streaming.text import normalize
+from app.voice.cloning.service import load_profile, reference_for
 
 router = APIRouter(prefix="/tts", tags=["tts"])
 
@@ -50,23 +46,15 @@ def label_synthetic(wav: bytes) -> bytes:
 @router.post("/synthesize")
 async def synthesize(body: SynthIn, user: User = Depends(current_user),
                      db: AsyncSession = Depends(get_db)) -> Response:
-    p = await _owned(db, VoiceProfile, body.profile_id, user)
-    consent = await db.get(ConsentRecord, p.consent_id)
-    if not p.is_active or consent is None or consent.revoked_at is not None:
-        raise HTTPException(403, "Voice profile inactive or consent revoked")
-    samples = (await db.scalars(select(VoiceSample).where(VoiceSample.profile_id == p.id))).all()
-    ref = references.pick(list(samples))
-    if ref is None:
-        raise HTTPException(409, "Profile has no accepted reference sample yet")
+    p = await load_profile(db, user, body.profile_id)
+    key, reference, ref = await reference_for(db, user, p)
     engine = body.engine or get_settings().default_tts_engine
     try:
         provider = get_provider(engine)
     except KeyError:
         raise HTTPException(400, f"Unknown engine {engine}") from None
-    wav = store.get(unwrap_data_key(user.wrapped_data_key), ref.processed_key)
     try:
-        r = await provider.synthesize(references.voice_key(p.id, p.version, ref), body.text,
-                                      body.language, Reference(wav, ref.transcript))
+        r = await provider.synthesize(key, normalize(body.text), body.language, reference)
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
     except TTSUnavailable as e:

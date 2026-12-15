@@ -5,14 +5,13 @@ import { PageHeader, Section, Stat, useProfiles } from "@/components/common"
 import { Badge } from "@/components/ui/badge"
 import { buttonVariants } from "@/components/ui/button"
 import { api, usd } from "@/lib/api"
-
-type Engine = { engine: string; loaded?: boolean; device?: string; error?: string }
+import { useEngines } from "@/lib/synth"
 
 export default function Dashboard() {
   const profiles = useProfiles()
   const docs = useQuery({ queryKey: ["kb"], queryFn: () => api<unknown[]>("/kb/documents") })
   const usage = useQuery({ queryKey: ["usage", 30], queryFn: () => api<{ total_usd: number; items: { requests: number }[] }>("/analytics/usage?days=30") })
-  const engines = useQuery({ queryKey: ["engines"], queryFn: () => api<Engine[]>("/tts/engines") })
+  const engines = useEngines()
   const p = profiles.data?.find((x) => x.is_active)
 
   const steps = [
@@ -52,7 +51,7 @@ export default function Dashboard() {
             ))}
           </ol>
         </Section>
-        <Section title="Voice engines" description="Self-hosted cloning workers">
+        <Section title="Voice engines" description="Runs on this computer, no GPU needed">
           <ul className="flex flex-col gap-2 text-sm">
             {(engines.data ?? []).map((e) => (
               <li key={e.engine} className="flex items-center justify-between">

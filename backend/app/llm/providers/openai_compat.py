@@ -1,4 +1,4 @@
-"""One adapter for every OpenAI-compatible chat endpoint (Groq, Ollama /v1, others).
+"""One adapter for every OpenAI-compatible chat endpoint (local llama.cpp, Ollama /v1, Groq).
 Streams text deltas and returns provider-reported token usage; nothing is estimated."""
 import asyncio
 import json

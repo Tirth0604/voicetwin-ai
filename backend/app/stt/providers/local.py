@@ -35,6 +35,9 @@ class LocalWhisperSTT:
         segs = list(segs)
         return segs, info
 
+    def text(self, audio: np.ndarray, language: str | None = None) -> str:
+        return " ".join(s.text.strip() for s in self._run(audio, language, None)[0]).strip()
+
     async def transcribe(self, audio: np.ndarray, language: str | None = None,
                          prompt: str | None = None) -> Transcript:
         t = time.perf_counter()

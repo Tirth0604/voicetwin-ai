@@ -6,11 +6,14 @@ import { Choice, PageHeader, ProfilePicker, Section } from "@/components/common"
 import { SynthResult } from "@/components/synth-card"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { ENGINES, synthesize, type Synth } from "@/lib/synth"
+import { engineItems, synthesize, useEngines, type Synth } from "@/lib/synth"
 
 export default function Studio() {
   const [profile, setProfile] = useState<string | null>(null)
-  const [engine, setEngine] = useState("qwen3-tts")
+  const engines = useEngines()
+  const items = engineItems(engines.data)
+  const [picked, setEngine] = useState<string | null>(null)
+  const engine = picked ?? items[0]?.value ?? null
   const [text, setText] = useState("Thanks for having me. I've spent the last two years building real-time audio systems.")
   const [out, setOut] = useState<Synth | null>(null)
   const [busy, setBusy] = useState(false)
@@ -18,7 +21,7 @@ export default function Studio() {
   async function go() {
     setBusy(true)
     try {
-      setOut(await synthesize(profile!, text, engine))
+      setOut(await synthesize(profile!, text, engine!))
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -36,12 +39,12 @@ export default function Studio() {
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap gap-2">
               <ProfilePicker value={profile} onChange={setProfile} />
-              <Choice label="Engine" value={engine} onChange={setEngine} items={ENGINES} />
+              <Choice label="Engine" value={engine} onChange={setEngine} items={items} placeholder="No engine running" />
             </div>
             <Textarea aria-label="Text to speak" rows={6} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
             <div className="flex items-center justify-between">
               <span className="num text-xs text-muted-foreground">{text.length} / 1000</span>
-              <Button disabled={!profile || !text.trim() || busy} onClick={go}>
+              <Button disabled={!profile || !engine || !text.trim() || busy} onClick={go}>
                 <Volume2 /> {busy ? "Generating…" : "Generate"}
               </Button>
             </div>
@@ -49,7 +52,9 @@ export default function Studio() {
         </Section>
         <Section title="Result">
           {out && profile ? <SynthResult s={out} profileId={profile} text={text} /> : (
-            <p className="text-sm text-muted-foreground">Pick a profile and generate.</p>
+            <p className="text-sm text-muted-foreground">
+              {engines.data && !items.length ? "The voice engine is still starting or is offline." : "Pick a profile and generate."}
+            </p>
           )}
         </Section>
       </div>

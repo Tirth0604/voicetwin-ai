@@ -1,4 +1,5 @@
-import { raw } from "./api"
+import { useQuery } from "@tanstack/react-query"
+import { api, raw } from "./api"
 
 export type Synth = { url: string; engine: string; genMs: number; rtf: number; audioS: number }
 
@@ -17,7 +18,23 @@ export async function synthesize(profileId: string, text: string, engine?: strin
   }
 }
 
-export const ENGINES = [
-  { value: "qwen3-tts", label: "Qwen3-TTS (best similarity)" },
-  { value: "chatterbox-turbo", label: "Chatterbox Turbo (faster)" },
-]
+export type Engine = { engine: string; loaded?: boolean; device?: string; error?: string }
+
+const LABELS: Record<string, string> = {
+  zipvoice: "ZipVoice (runs on CPU)",
+  "qwen3-tts": "Qwen3-TTS",
+  "chatterbox-turbo": "Chatterbox Turbo",
+}
+
+export function useEngines() {
+  return useQuery({
+    queryKey: ["engines"],
+    queryFn: () => api<Engine[]>("/tts/engines"),
+    // an engine that is still loading its model shows up without a page reload
+    refetchInterval: (q) => (q.state.data?.every((e) => e.loaded) ? false : 5000),
+  })
+}
+
+/** Only engines that can speak right now, as Choice items. */
+export const engineItems = (engines?: Engine[]) =>
+  (engines ?? []).filter((e) => e.loaded).map((e) => ({ value: e.engine, label: LABELS[e.engine] ?? e.engine }))

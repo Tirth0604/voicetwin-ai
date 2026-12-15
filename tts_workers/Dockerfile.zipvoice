@@ -1,0 +1,18 @@
+FROM python:3.11-slim
+RUN pip install --no-cache-dir sherpa-onnx==2.0.4 numpy soundfile fastapi uvicorn
+RUN apt-get update && apt-get install -y --no-install-recommends espeak-ng && rm -rf /var/lib/apt/lists/*
+# ZipVoice weights are CC-BY-NC (non-commercial use only); the Vocos vocoder is MIT
+ARG HF=https://huggingface.co/k2-fsa/ZipVoice/resolve/889dd609a42f0de9cf9aac335eae42677becb1b9/zipvoice_distill
+# made first, or ADD --chmod=644 would make the folders unreadable
+RUN mkdir -p /models/zipvoice
+ADD --chmod=644 --checksum=sha256:3cc2e08a96610d7ea1b227398e97cdbbe0414499741d3aec0b8113db2a2ab251 ${HF}/fm_decoder_int8.onnx /models/zipvoice/
+ADD --chmod=644 --checksum=sha256:f2de9a761a85e5ddd125dee6e05bad1c7ee92c11b83b4d775dab216a6aa41379 ${HF}/text_encoder_int8.onnx /models/zipvoice/
+ADD --chmod=644 --checksum=sha256:ce98c1afc5f7a20c2484dffdd68a1fff0a4a2cc707328833750c4476c37cdbda ${HF}/tokens.txt /models/zipvoice/
+ADD --chmod=644 --checksum=sha256:bcb3b970e384161c4d634f0bb9e999ff1c471b34c9bc0b1049a5014065ed3cc0 \
+    https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos_24khz.onnx /models/zipvoice/
+WORKDIR /app
+COPY common.py zipvoice_worker.py ./
+RUN useradd -m vt
+USER vt
+EXPOSE 8103
+CMD ["uvicorn", "zipvoice_worker:app", "--host", "0.0.0.0", "--port", "8103"]

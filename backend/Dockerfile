@@ -6,8 +6,10 @@ WORKDIR /app
 # small models (VAD, ECAPA, embeddings, reranker, local Whisper) that are fine on CPU
 RUN pip install --no-cache-dir torch==2.15.0 torchaudio --index-url https://download.pytorch.org/whl/cpu
 COPY pyproject.toml ./
+# dependencies before the code, so a code change doesn't download them all again
+RUN python -c "import tomllib; print(*tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies'], sep='\\n')" > /tmp/r.txt \
+    && pip install --no-cache-dir -r /tmp/r.txt
 COPY app ./app
-RUN pip install --no-cache-dir .
 COPY alembic.ini ./
 COPY alembic ./alembic
 RUN useradd -m vt && mkdir -p /data/storage /cache && chown vt /data/storage /cache

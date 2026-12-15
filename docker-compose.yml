@@ -1,9 +1,5 @@
-# docker compose up                      API + frontend, text answers only (no voice engines)
-# docker compose --profile cpu up        + both voice-cloning workers on CPU
-# docker compose --profile gpu up        + both workers on an NVIDIA GPU (needs nvidia-container-toolkit)
-x-worker-env: &worker-env
-  VT_WORKER_TOKEN: ${VT_WORKER_TOKEN:?set VT_WORKER_TOKEN in .env}
-
+# docker compose up -d --build    everything, on this computer's CPU: website, API, voice cloning,
+#                                 speech recognition and the language model. No GPU, no API keys.
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -29,8 +25,8 @@ services:
       VT_DATABASE_URL: postgresql+asyncpg://voicetwin:${POSTGRES_PASSWORD:-voicetwin}@postgres:5432/voicetwin
       VT_REDIS_URL: redis://redis:6379/0
       VT_STORAGE_DIR: /data/storage
-      VT_TTS_WORKERS: '{"chatterbox-turbo": "http://tts-chatterbox:8101", "qwen3-tts": "http://tts-qwen3:8102"}'
-      VT_HAS_GPU: ${VT_HAS_GPU:-false}
+      VT_TTS_WORKERS: '{"zipvoice": "http://tts:8103"}'
+      VT_LOCAL_LLM_URL: http://llm:8080/v1
     ports: ["8000:8000"]
     volumes:
       - audiodata:/data/storage
@@ -51,42 +47,29 @@ services:
     ports: ["3000:3000"]
     depends_on: [api]
 
-  tts-chatterbox:
-    profiles: [cpu]
-    build: {context: ./tts_workers, dockerfile: Dockerfile.chatterbox}
-    environment: {<<: *worker-env, VT_DEVICE: cpu}
-    volumes: [models:/cache]
-  tts-qwen3:
-    profiles: [cpu]
-    build: {context: ./tts_workers, dockerfile: Dockerfile.qwen3}
-    environment: {<<: *worker-env, VT_DEVICE: cpu}
-    volumes: [models:/cache]
+  tts:
+    build: {context: ./tts_workers, dockerfile: Dockerfile.zipvoice}
+    environment:
+      VT_WORKER_TOKEN: ${VT_WORKER_TOKEN:?set VT_WORKER_TOKEN in .env}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8103/health')"]
+      interval: 15s
+      start_period: 30s
 
-  tts-chatterbox-gpu:
-    profiles: [gpu]
-    build:
-      context: ./tts_workers
-      dockerfile: Dockerfile.chatterbox
-      args: {TORCH_INDEX: https://download.pytorch.org/whl/cu124}
-    environment: {<<: *worker-env, VT_DEVICE: cuda}
-    volumes: [models:/cache]
-    networks: {default: {aliases: [tts-chatterbox]}}
-    deploy: &gpu
-      resources:
-        reservations:
-          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
-  tts-qwen3-gpu:
-    profiles: [gpu]
-    build:
-      context: ./tts_workers
-      dockerfile: Dockerfile.qwen3
-      args: {TORCH_INDEX: https://download.pytorch.org/whl/cu128}
-    environment: {<<: *worker-env, VT_DEVICE: cuda, VT_QWEN_MODEL: Qwen/Qwen3-TTS-12Hz-1.7B-Base}
-    volumes: [models:/cache]
-    networks: {default: {aliases: [tts-qwen3]}}
-    deploy: *gpu
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    # cache-ram 0: the default prompt cache may grow to 8 GB
+    command: ["-hf", "${LOCAL_LLM:-Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M}", "--host", "0.0.0.0", "--port", "8080",
+              "-c", "8192", "-np", "1", "-t", "4", "--cache-ram", "0"]
+    environment: {HF_HOME: /models}
+    volumes: [llm:/models]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      start_period: 600s  # the first start downloads the model (about 1 GB)
 
 volumes:
   pgdata:
   audiodata:
   models:
+  llm:

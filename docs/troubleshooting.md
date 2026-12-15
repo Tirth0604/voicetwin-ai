@@ -2,11 +2,12 @@
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `/tts/engines` shows `ConnectError` | voice workers not running | `docker compose --profile cpu up` (or `gpu`), or start them by hand (see `tts_workers/README.md`). `VT_WORKER_TOKEN` must match on both sides. |
+| Voice engine shows "offline" | the `tts` container is still starting or was killed for memory | `docker compose ps`, `docker compose logs tts`; then `docker compose up -d`. `VT_WORKER_TOKEN` must match on both sides. |
 | Chatterbox worker fails with `'NoneType' object is not callable` | Perth watermarker needs `pkg_resources` | install `setuptools<81` in the worker environment |
-| First synthesis takes a minute | model download + first-use conditioning | later calls reuse the cached voice; the models volume keeps downloads across restarts |
-| Live voice answers start ~10 s late | CPU synthesis (RTF ≈ 3 for Chatterbox on 4 cores) | run the workers on a GPU (`--profile gpu`, `VT_HAS_GPU=true`) or use text-only answers |
-| `groq HTTP 429` in errors | Groq free tier: 20 Whisper requests/min, and a tokens-per-minute cap on gpt-oss | live sessions fall back to local Whisper automatically; for answers add an Ollama fallback (`VT_OLLAMA_URL`) or a paid Groq tier |
+| First clone of a voice takes longer | the app transcribes the reference clip with Whisper and may download the model | later calls reuse the prepared voice; the models volume keeps downloads across restarts |
+| Live voice answers start late | CPU speech takes about as long to make as to play, and the language model runs on the same CPU | use the "short" answer style; close other heavy programs |
+| `groq HTTP 429` in errors | only with the optional cloud route: Groq free-tier limits | go back to the local models (remove `VT_LLM_*` and `VT_STT_ORDER` from `.env`) |
+| First answer fails with `local:… unreachable` | the `llm` container is still downloading its model (about 1 GB, first start only) | wait until `docker compose ps` shows `llm` as healthy |
 | Every sample is rejected "too little speech" | microphone muted, or the browser picked a virtual device | check the input level on the live page; record 5–15 s of continuous reading |
 | Sample rejected "more than one voice" | another person or a TV in the background | record alone; the check uses ECAPA embeddings over windows |
 | Sample rejected "does not match the other samples" | a different person recorded into the profile | only the profile owner may record; start a new profile if the first samples were wrong |

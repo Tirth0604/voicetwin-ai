@@ -18,6 +18,7 @@ from app.models.entities import Message, User
 from app.orchestration.fsm import FSM, InvalidTransition, S
 from app.orchestration.orchestrator import Orchestrator
 from app.orchestration.question import detect
+from app.tts.providers.worker import TTSUnavailable
 from app.tts.streaming.pipeline import SpeechPipeline
 from app.tts.streaming.text import SentenceSegmenter, normalize
 from tests.conftest import make_user
@@ -101,6 +102,20 @@ async def test_pipeline_backpressure_and_order():
     assert p.max_seen_pending <= 2
 
 
+async def _broken_synth(text: str) -> bytes:
+    raise TTSUnavailable("zipvoice unreachable")
+
+
+async def test_voice_engine_down_does_not_hang_the_answer():
+    async def emit(meta, wav): ...
+    p = SpeechPipeline(_broken_synth, emit, max_pending=2)
+    with pytest.raises(TTSUnavailable):
+        async with asyncio.timeout(5):
+            for i in range(8):
+                await p.feed(f"This is sentence number {i} for testing. ")
+            await p.finish()
+
+
 # ---------- orchestrator with real LLM + RAG ------------------------------------------
 @pytest.fixture
 async def orch(client, tmp_path, monkeypatch):
@@ -176,6 +191,16 @@ async def test_first_sentence_synthesis_starts_before_llm_finishes(orch):
     assert len(chunks) >= 3 and deltas
     # the first sentence was queued while tokens were still arriving
     assert o.task.done() and min(chunks) - 0.2 < t_done
+
+
+async def test_voice_failure_is_reported_and_session_recovers(orch):
+    o, events = orch
+    o.synth = _broken_synth
+    for a in (S.TRANSCRIBING, S.QUESTION_READY, S.GENERATING):
+        o.fsm.to(a, "test")
+    await o._speak_text("A sentence that can not be spoken.")
+    assert o.fsm.state == S.LISTENING and o.pipeline is None
+    assert any(e["type"] == "error" and e["where"] == "voice" for _, e, _ in events)
 
 
 async def test_statement_filler_duplicate_and_incomplete(orch):

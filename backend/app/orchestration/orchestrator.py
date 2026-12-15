@@ -18,6 +18,7 @@ from app.models.entities import Conversation, LatencyMeasurement, Message, User
 from app.orchestration.fsm import FSM, S
 from app.orchestration.question import detect
 from app.rag.retrieval.hybrid import search
+from app.tts.providers.worker import TTSUnavailable
 from app.tts.streaming.pipeline import SpeechPipeline
 from app.tts.streaming.text import SentenceSegmenter
 
@@ -300,13 +301,27 @@ class Orchestrator:
             raise
         except (gateway.BudgetExceeded, gateway.RateLimited, gateway.LLMError) as e:
             await self.emit({"type": "error", "where": "llm", "message": str(e)}, None)
-            self.fsm.to(S.ERROR, type(e).__name__)
-            self.fsm.to(S.LISTENING, "recovered")
+            self._recover(e)
+        except TTSUnavailable as e:  # the text answer was already delivered
+            await self.emit({"type": "error", "where": "voice", "message": str(e)}, None)
+            self._recover(e)
+
+    def _recover(self, e: Exception) -> None:
+        if self.pipeline:
+            self.pipeline.cancel()
+            self.pipeline = None
+        self.fsm.to(S.ERROR, type(e).__name__)
+        self.fsm.to(S.LISTENING, "recovered")
 
     async def _speak_text(self, text: str) -> None:
         await self._open_pipeline()
-        await self.pipeline.feed(text + " ")
-        await self.pipeline.finish()
+        try:
+            await self.pipeline.feed(text + " ")
+            await self.pipeline.finish()
+        except TTSUnavailable as e:
+            await self.emit({"type": "error", "where": "voice", "message": str(e)}, None)
+            self._recover(e)
+            return
         self.pipeline = None
         if self.fsm.state in (S.GENERATING, S.SPEAKING):
             self.fsm.to(S.LISTENING, "spoken")
