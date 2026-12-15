@@ -27,11 +27,17 @@ for the design, verified providers and per-phase acceptance criteria.
 
 ## Run
 ```bash
-cp .env.example .env   # fill VT_JWT_SECRET, VT_MASTER_KEY, VT_WORKER_TOKEN, GROQ_API_KEY
-docker compose up --build                 # API :8000 + web :3000, text answers only
-docker compose --profile cpu up --build   # + both voice-cloning workers on CPU
-docker compose --profile gpu up --build   # + workers on an NVIDIA GPU (VT_HAS_GPU=true)
+./scripts/start.sh          # Linux/macOS
+.\scripts\start.ps1         # Windows PowerShell
 ```
+One command starts everything on CPU: API :8000, web :3000, voice cloning (Chatterbox), a local
+LLM (Ollama, qwen2.5:1.5b) and local Whisper. No GPU and no API key are needed. The script writes
+`.env` with random secrets on first run; add `GROQ_API_KEY` there for faster answers (Groq is
+used first when a key is set, the local model otherwise). First start downloads about 3 GB of models.
+
+Needs about 6 GB of RAM for Docker. On Windows, Docker Desktop gets half your RAM by default:
+put `[wsl2]` and `memory=6GB` in `%UserProfile%\.wslconfig`, then run `wsl --shutdown`.
+Optional: `docker compose --profile qwen3 up -d` adds Qwen3-TTS (better similarity, ~8 GB more RAM).
 Open http://localhost:3000, create an account, give consent and record on the Enrollment page.
 
 ## Tests

@@ -1,6 +1,7 @@
-# docker compose up                      API + frontend, text answers only (no voice engines)
-# docker compose --profile cpu up        + both voice-cloning workers on CPU
-# docker compose --profile gpu up        + both workers on an NVIDIA GPU (needs nvidia-container-toolkit)
+# docker compose up --build    everything, CPU only, no GPU and no API key needed:
+#                               API, web, voice cloning (Chatterbox), local LLM (Ollama), local Whisper
+# Optional extras:
+#   docker compose --profile qwen3 up   + Qwen3-TTS (better similarity, needs ~8 GB more RAM)
 x-worker-env: &worker-env
   VT_WORKER_TOKEN: ${VT_WORKER_TOKEN:?set VT_WORKER_TOKEN in .env}
 
@@ -31,6 +32,8 @@ services:
       VT_STORAGE_DIR: /data/storage
       VT_TTS_WORKERS: '{"chatterbox-turbo": "http://tts-chatterbox:8101", "qwen3-tts": "http://tts-qwen3:8102"}'
       VT_HAS_GPU: ${VT_HAS_GPU:-false}
+      VT_OLLAMA_URL: http://ollama:11434/v1
+      VT_OLLAMA_MODEL: ${VT_OLLAMA_MODEL:-qwen2.5:1.5b}
     ports: ["8000:8000"]
     volumes:
       - audiodata:/data/storage
@@ -52,41 +55,35 @@ services:
     depends_on: [api]
 
   tts-chatterbox:
-    profiles: [cpu]
     build: {context: ./tts_workers, dockerfile: Dockerfile.chatterbox}
     environment: {<<: *worker-env, VT_DEVICE: cpu}
     volumes: [models:/cache]
+    restart: unless-stopped
+
+  # local LLM so answers work without a Groq key (Groq is still used first when a key is set)
+  ollama:
+    image: ollama/ollama:latest
+    volumes: [ollama:/root/.ollama]
+    environment: {OLLAMA_KEEP_ALIVE: 24h}
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+    restart: unless-stopped
+  ollama-pull:  # one-shot: downloads the model on first start (~1 GB), then exits
+    image: ollama/ollama:latest
+    environment: {OLLAMA_HOST: "ollama:11434"}
+    entrypoint: ["ollama", "pull", "${VT_OLLAMA_MODEL:-qwen2.5:1.5b}"]
+    depends_on: {ollama: {condition: service_healthy}}
+    restart: on-failure
+
   tts-qwen3:
-    profiles: [cpu]
+    profiles: [qwen3]
     build: {context: ./tts_workers, dockerfile: Dockerfile.qwen3}
     environment: {<<: *worker-env, VT_DEVICE: cpu}
     volumes: [models:/cache]
-
-  tts-chatterbox-gpu:
-    profiles: [gpu]
-    build:
-      context: ./tts_workers
-      dockerfile: Dockerfile.chatterbox
-      args: {TORCH_INDEX: https://download.pytorch.org/whl/cu124}
-    environment: {<<: *worker-env, VT_DEVICE: cuda}
-    volumes: [models:/cache]
-    networks: {default: {aliases: [tts-chatterbox]}}
-    deploy: &gpu
-      resources:
-        reservations:
-          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
-  tts-qwen3-gpu:
-    profiles: [gpu]
-    build:
-      context: ./tts_workers
-      dockerfile: Dockerfile.qwen3
-      args: {TORCH_INDEX: https://download.pytorch.org/whl/cu128}
-    environment: {<<: *worker-env, VT_DEVICE: cuda, VT_QWEN_MODEL: Qwen/Qwen3-TTS-12Hz-1.7B-Base}
-    volumes: [models:/cache]
-    networks: {default: {aliases: [tts-qwen3]}}
-    deploy: *gpu
 
 volumes:
   pgdata:
   audiodata:
   models:
+  ollama:

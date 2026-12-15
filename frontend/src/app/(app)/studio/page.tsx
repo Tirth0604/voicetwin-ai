@@ -6,11 +6,13 @@ import { Choice, PageHeader, ProfilePicker, Section } from "@/components/common"
 import { SynthResult } from "@/components/synth-card"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { ENGINES, synthesize, type Synth } from "@/lib/synth"
+import { synthesize, useEngines, type Synth } from "@/lib/synth"
 
 export default function Studio() {
   const [profile, setProfile] = useState<string | null>(null)
-  const [engine, setEngine] = useState("qwen3-tts")
+  const engines = useEngines()
+  const [picked, setEngine] = useState("chatterbox-turbo")
+  const engine = engines.some((e) => e.value === picked) ? picked : (engines[0]?.value ?? picked)
   const [text, setText] = useState("Thanks for having me. I've spent the last two years building real-time audio systems.")
   const [out, setOut] = useState<Synth | null>(null)
   const [busy, setBusy] = useState(false)
@@ -36,7 +38,7 @@ export default function Studio() {
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap gap-2">
               <ProfilePicker value={profile} onChange={setProfile} />
-              <Choice label="Engine" value={engine} onChange={setEngine} items={ENGINES} />
+              <Choice label="Engine" value={engine} onChange={setEngine} items={engines} />
             </div>
             <Textarea aria-label="Text to speak" rows={6} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
             <div className="flex items-center justify-between">
@@ -45,6 +47,9 @@ export default function Studio() {
                 <Volume2 /> {busy ? "Generating…" : "Generate"}
               </Button>
             </div>
+            {engines.length === 0 && (
+              <p className="text-sm text-destructive">The voice engine isn&apos;t running yet. It starts with the app and needs a minute or two the first time.</p>
+            )}
           </div>
         </Section>
         <Section title="Result">

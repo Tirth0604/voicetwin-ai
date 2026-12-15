@@ -1,4 +1,5 @@
-import { raw } from "./api"
+import { useQuery } from "@tanstack/react-query"
+import { api, raw } from "./api"
 
 export type Synth = { url: string; engine: string; genMs: number; rtf: number; audioS: number }
 
@@ -18,6 +19,17 @@ export async function synthesize(profileId: string, text: string, engine?: strin
 }
 
 export const ENGINES = [
-  { value: "qwen3-tts", label: "Qwen3-TTS (best similarity)" },
-  { value: "chatterbox-turbo", label: "Chatterbox Turbo (faster)" },
+  { value: "chatterbox-turbo", label: "Chatterbox Turbo (runs on CPU)" },
+  { value: "qwen3-tts", label: "Qwen3-TTS (optional, needs more RAM)" },
 ]
+
+/** Engines whose worker is running right now (all of them until the first check answers). */
+export function useEngines() {
+  const q = useQuery({
+    queryKey: ["engines"],
+    queryFn: () => api<{ engine: string; available: boolean }[]>("/tts/engines"),
+    refetchInterval: 30_000,
+  })
+  const up = new Set(q.data?.filter((e) => e.available).map((e) => e.engine))
+  return q.data ? ENGINES.filter((e) => up.has(e.value)) : ENGINES
+}

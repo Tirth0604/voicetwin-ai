@@ -6,13 +6,14 @@ import { PageHeader, ProfilePicker, Section } from "@/components/common"
 import { SynthResult } from "@/components/synth-card"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { ENGINES, synthesize, type Synth } from "@/lib/synth"
+import { synthesize, useEngines, type Synth } from "@/lib/synth"
 
 export default function Compare() {
   const [profile, setProfile] = useState<string | null>(null)
   const [text, setText] = useState("The quarterly numbers look strong, but I'd like to double check the churn figure before we commit.")
   const [outs, setOuts] = useState<Record<string, Synth | string>>({})
   const [busy, setBusy] = useState(false)
+  const ENGINES = useEngines()
 
   async function run() {
     setBusy(true)
@@ -43,6 +44,11 @@ export default function Compare() {
           <Button className="self-start" disabled={!profile || !text.trim() || busy} onClick={run}>
             <FlaskConical /> {busy ? "Generating…" : "Compare engines"}
           </Button>
+          {ENGINES.length < 2 && (
+            <p className="text-sm text-muted-foreground">
+              Only {ENGINES[0]?.label ?? "no engine"} is running. Start Qwen3-TTS with <code>docker compose --profile qwen3 up -d</code> to compare (needs about 8 GB more RAM).
+            </p>
+          )}
         </div>
       </Section>
       <div className="grid gap-4 md:grid-cols-2">
