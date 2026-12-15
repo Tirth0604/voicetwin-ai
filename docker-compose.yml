@@ -27,6 +27,7 @@ services:
       VT_STORAGE_DIR: /data/storage
       VT_TTS_WORKERS: '{"zipvoice": "http://tts:8103"}'
       VT_LOCAL_LLM_URL: http://llm:8080/v1
+      HF_HUB_DISABLE_XET: "1"  # Xet transfers stuck at 0 bytes on the test PC; plain HTTPS worked
     ports: ["8000:8000"]
     volumes:
       - audiodata:/data/storage

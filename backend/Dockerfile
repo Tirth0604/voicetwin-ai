@@ -14,6 +14,6 @@ COPY alembic.ini ./
 COPY alembic ./alembic
 RUN useradd -m vt && mkdir -p /data/storage /cache && chown vt /data/storage /cache
 USER vt
-ENV HF_HOME=/cache TORCH_HOME=/cache/torch
+ENV HF_HOME=/cache TORCH_HOME=/cache/torch NUMBA_CACHE_DIR=/cache/numba
 EXPOSE 8000
 CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
