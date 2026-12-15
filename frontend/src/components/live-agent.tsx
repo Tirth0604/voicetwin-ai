@@ -62,7 +62,7 @@ export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: 
   const [answerMode, setAnswerMode] = useState(defaultAnswerMode)
   const [profile, setProfile] = useState<string | null>(null)
   const [engine, setEngine] = useState("auto")
-  const [stt, setStt] = useState("groq")
+  const [stt, setStt] = useState("local")
   const [ownerName, setOwnerName] = useState("")
   const [useMic, setUseMic] = useState(true)
 
@@ -77,12 +77,14 @@ export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: 
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [draft, setDraft] = useState<{ id: string; text: string } | null>(null)
   const [disclosure, setDisclosure] = useState<string | null>(null)
+  const [agentError, setAgentError] = useState<string | null>(null)
   const [totals, setTotals] = useState({ cost: 0, inTok: 0, outTok: 0, turns: 0 })
   const [lastSttMs, setLastSttMs] = useState<number | null>(null)
   const [typed, setTyped] = useState("")
   const [voiceOn, setVoiceOn] = useState(false)
 
   const ws = useRef<WebSocket | null>(null)
+  const agentReady = useRef(false)
   const mic = useRef<Awaited<ReturnType<typeof openMic>> | null>(null)
   const player = useRef(new ChunkPlayer())
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -172,6 +174,8 @@ export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: 
         setAiEnabled(ev.ai_enabled)
         break
       case "agent.ready":
+        agentReady.current = true
+        setAgentError(null)
         setVoiceOn(ev.speaks)
         setStyle(ev.style ?? {})
         if (appMode === "practice") send({ type: "next_question" })
@@ -196,13 +200,18 @@ export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: 
         toast.warning("Emergency stop: session ended")
         break
       case "error":
-        toast.error(`${ev.where ?? "error"}: ${ev.message}`)
+        // a refused start (e.g. representative mode without a verified voice) must stay visible,
+        // otherwise the session looks live but never answers
+        if (ev.where === "agent" && !agentReady.current) setAgentError(ev.message)
+        else toast.error(`${ev.where ?? "error"}: ${ev.message}`)
         break
     }
   }
 
   async function start() {
     setConn("connecting")
+    setAgentError(null)
+    agentReady.current = false
     const sock = new WebSocket(`${WS}/ws/audio?token=${encodeURIComponent(token ?? "")}`)
     sock.binaryType = "arraybuffer"
     ws.current = sock
@@ -275,6 +284,12 @@ export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: 
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
       <div className="flex flex-col gap-4">
+        {agentError && (
+          <Alert variant="destructive" data-testid="agent-error">
+            <AlertTitle>The assistant did not start</AlertTitle>
+            <AlertDescription>{agentError}. Pick another mode or fix this, then start the session again.</AlertDescription>
+          </Alert>
+        )}
         {disclosure && (
           <Alert>
             <AlertTitle>AI disclosure spoken to the other side</AlertTitle>
@@ -479,8 +494,8 @@ export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: 
             </Field>
             <Field label="Speech recognition">
               <Choice label="Speech recognition" className="w-full" value={stt} onChange={setStt} items={[
-                { value: "groq", label: "Groq Whisper (cloud)" },
                 { value: "local", label: "faster-whisper (local)" },
+                { value: "groq", label: "Groq Whisper (cloud, needs key)" },
               ]} />
             </Field>
             <Field label="Your name">
