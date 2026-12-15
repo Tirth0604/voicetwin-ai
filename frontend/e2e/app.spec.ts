@@ -165,14 +165,26 @@ test("live agent: typed question answered from the knowledge base, all controls"
   await expect(tid("conn")).toHaveText("off")
 })
 
-test("live agent speaks in the cloned voice", async () => {
+test("live agent: representative mode without a verified voice says why it didn't start", async () => {
   await page.reload()
+  await pick("Voice profile", /E2E voice/)
+  await liveSession({ mic: false })
+  await expect(tid("agent-error")).toContainText(/verified owner voice/)
+  await page.getByRole("button", { name: "End session" }).click()
+})
+
+test("live agent speaks an approved meeting answer in the cloned voice", async () => {
+  test.setTimeout(300_000)
+  await page.reload()
+  await pick("Mode", /approve/i)
   await pick("Answer style", "short")
   await pick("Voice profile", /E2E voice/)
   await liveSession({ mic: false })
   await lbl("Type a question").fill("What is a hash map? Answer in one sentence.")
   await page.getByRole("button", { name: "Ask" }).click()
-  await expect(tid("speaking")).toBeVisible({ timeout: 120_000 })
+  await expect(txt("Draft waiting for your approval")).toBeVisible({ timeout: 120_000 })
+  await page.getByRole("button", { name: "Approve and speak" }).click()
+  await expect(tid("speaking")).toBeVisible({ timeout: 180_000 })
   await page.getByRole("button", { name: "Stop speaking" }).click()
   await expect(tid("speaking")).toBeHidden()
   await page.getByRole("button", { name: "End session" }).click()

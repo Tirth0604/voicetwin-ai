@@ -27,11 +27,11 @@ for the design, verified providers and per-phase acceptance criteria.
 
 ## Run
 ```bash
-cp .env.example .env   # fill VT_JWT_SECRET, VT_MASTER_KEY, VT_WORKER_TOKEN
-docker compose up -d --build
+./scripts/start.sh       # Linux/macOS
+.\scripts\start.ps1      # Windows PowerShell
 ```
 That one command starts everything on this computer's CPU: website :3000, API :8000, voice cloning
-(ZipVoice), speech recognition (Whisper) and the language model (Qwen2.5 1.5B on llama.cpp). It needs no
+(ZipVoice), speech recognition (Whisper) and the language model (Qwen2.5 1.5B on llama.cpp). The script writes `.env` with random secrets on first run. It needs no
 GPU, no API key and no profile, and runs in the 3.5 GB of memory Docker gets on an 8 GB PC. The first
 start downloads about 2 GB of models. ZipVoice's weights are licensed for non-commercial use only (CC-BY-NC).
 
