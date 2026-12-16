@@ -33,7 +33,7 @@ export default function Privacy() {
 
   async function exportData() {
     try {
-      const r = await raw("/privacy/export")
+      const r = await raw("/privacy/export", { signal: AbortSignal.timeout(300_000) })
       const a = document.createElement("a")
       a.href = URL.createObjectURL(await r.blob())
       a.download = "voicetwin-export.zip"

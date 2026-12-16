@@ -221,15 +221,19 @@ export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: 
     sock.binaryType = "arraybuffer"
     ws.current = sock
     sock.onmessage = (m) => {
+      if (ws.current !== sock) return
       if (m.data instanceof ArrayBuffer) player.current.enqueue(m.data)
       else onEvent(JSON.parse(m.data))
     }
     sock.onclose = (e) => {
+      // an ended session's close event can arrive after the next one started; it must not stop that one
+      if (ws.current !== sock) return
       setConn("off")
       if (e.code === 4401) toast.error("Session expired, sign in again")
       void closeMic()
     }
     sock.onopen = async () => {
+      if (ws.current !== sock) return sock.close()
       sock.send(JSON.stringify({
         type: "start", agent: true, language: "en", app_mode: appMode, mode: answerMode,
         profile_id: profile, owner_name: ownerName || null,

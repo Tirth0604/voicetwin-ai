@@ -36,7 +36,9 @@ export default function HistoryPage() {
                 ))}
               </TableBody>
             </Table>
-          ) : <Empty>No sessions yet</Empty>}
+          ) : <Empty>
+              {sessions.isPending ? "Loading…" : sessions.isError ? "Could not load your sessions. Refresh the page to try again." : "No sessions yet"}
+            </Empty>}
         </Section>
         <Section title="Conversation">
           {!open ? <Empty>Pick a session</Empty> : msgs.data?.length ? (
@@ -51,7 +53,9 @@ export default function HistoryPage() {
                 </li>
               ))}
             </ol>
-          ) : <Empty>No stored messages in this session</Empty>}
+          ) : <Empty>
+              {msgs.isPending ? "Loading…" : msgs.isError ? "Could not load this conversation. Pick it again or refresh." : "No stored messages in this session"}
+            </Empty>}
         </Section>
       </div>
     </>
