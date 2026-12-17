@@ -36,7 +36,9 @@ export async function raw(path: string, init: RequestInit = {}, retry = true): P
   if (token) headers.set("Authorization", `Bearer ${token}`)
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type"))
     headers.set("Content-Type", "application/json")
-  const r = await fetch(`${API}${path}`, { ...init, headers })
+  // a lost connection would otherwise leave a page loading forever; the query client retries it
+  const signal = init.signal ?? (init.method && init.method !== "GET" ? undefined : AbortSignal.timeout(10_000))
+  const r = await fetch(`${API}${path}`, { ...init, headers, signal })
   if (r.status === 401 && retry && (await refreshTokens())) return raw(path, init, false)
   if (!r.ok) {
     let msg = r.statusText

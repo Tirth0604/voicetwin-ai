@@ -47,8 +47,9 @@ class Done:
 
 def provider_for(key: str) -> OpenAICompatLLM:
     s = get_settings()
-    if key == "ollama":
-        return OpenAICompatLLM("ollama", s.ollama_model, s.ollama_url, timeout=s.llm_timeout_s * 3)
+    if key == "local":
+        return OpenAICompatLLM("local", s.local_llm_model, s.local_llm_url,
+                               timeout=s.local_llm_timeout_s)
     prov, model = key.split(":", 1)
     if prov == "groq":
         return OpenAICompatLLM("groq", model, "https://api.groq.com/openai/v1",

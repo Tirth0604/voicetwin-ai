@@ -19,25 +19,25 @@ class Settings(BaseSettings):
     storage_dir: str = "./data/storage"
     cors_origins: list[str] = ["http://localhost:3000"]
     # TTS engine workers (separate processes); token is shared secret between api and workers
-    tts_workers: dict[str, str] = {"chatterbox-turbo": "http://localhost:8101",
-                                   "qwen3-tts": "http://localhost:8102"}
+    tts_workers: dict[str, str] = {"zipvoice": "http://localhost:8103"}
     worker_token: SecretStr = SecretStr("")
-    default_tts_engine: str = "chatterbox-turbo"  # runs on CPU in the default setup; qwen3-tts is optional
-    live_tts_engine_cpu: str = "chatterbox-turbo"  # 2.6x faster on CPU for live turns
-    has_gpu: bool = False
+    default_tts_engine: str = "zipvoice"  # runs on any CPU (docs/tts-selection.md)
     # provider keys are read without the VT_ prefix so the usual names work
     groq_api_key: SecretStr = Field(SecretStr(""), validation_alias="GROQ_API_KEY")
     deepgram_api_key: SecretStr = Field(SecretStr(""), validation_alias="DEEPGRAM_API_KEY")
-    ollama_url: str = "http://localhost:11434/v1"
-    ollama_model: str = "qwen2.5:1.5b"  # small enough for 8 GB RAM laptops
-    llm_simple: str = "groq:openai/gpt-oss-20b"
-    llm_complex: str = "groq:openai/gpt-oss-120b"
-    llm_fallbacks: list[str] = ["groq:openai/gpt-oss-20b", "ollama"]
+    # any OpenAI-compatible server on this machine: the bundled llama.cpp, or Ollama's /v1
+    local_llm_url: str = "http://localhost:8080/v1"
+    local_llm_model: str = "qwen2.5-1.5b-instruct"
+    # "local", or e.g. "groq:openai/gpt-oss-20b" to opt in to the cloud
+    llm_simple: str = "local"
+    llm_complex: str = "local"
+    llm_fallbacks: list[str] = ["local"]
     llm_timeout_s: float = 20
+    local_llm_timeout_s: float = 180  # a long prompt takes a while to read on a CPU
     llm_requests_per_min: int = 30
     semantic_cache_threshold: float = 0.93
-    stt_order: list[str] = ["groq", "local"]  # first available wins, next is the fallback
-    local_whisper_model: str = "small"
+    stt_order: list[str] = ["local"]  # add "groq" to opt in; first available wins, next is fallback
+    local_whisper_model: str = "small"  # "base" mishears too many verification words
     # prices (USD) verified 2026-12-10 on console.groq.com/docs/models; editable per deployment
     prices: dict[str, dict[str, float]] = {
         "groq:whisper-large-v3-turbo": {"per_audio_hour": 0.04},

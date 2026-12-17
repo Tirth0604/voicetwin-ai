@@ -1,6 +1,7 @@
 """Real-inference tests against running TTS workers (tts_workers/). They skip, loudly, when a
 worker isn't running; nothing here is mocked."""
 import io
+import os
 
 import httpx
 import numpy as np
@@ -8,12 +9,13 @@ import pytest
 import soundfile as sf
 
 from app.audio import io as aio
+from app.core.config import get_settings
 from app.voice import analysis_service as va
 from app.voice.embeddings import ecapa
 from tests.audio_fixtures import libri, to_format
 from tests.conftest import make_user
 
-ENGINES = {"chatterbox-turbo": "http://localhost:8101", "qwen3-tts": "http://localhost:8102"}
+ENGINES = get_settings().tts_workers
 
 
 def _up(url: str) -> bool:
@@ -26,8 +28,8 @@ def _up(url: str) -> bool:
 @pytest.fixture
 async def enrolled(client, tmp_path, monkeypatch):
     monkeypatch.setenv("VT_STORAGE_DIR", str(tmp_path))
-    monkeypatch.setenv("VT_WORKER_TOKEN", "devtoken")
-    from app.core.config import get_settings
+    if not os.environ.get("VT_WORKER_TOKEN"):
+        monkeypatch.setenv("VT_WORKER_TOKEN", "devtoken")
     get_settings.cache_clear()
     t = await make_user(client)
     h = {"Authorization": f"Bearer {t['access_token']}"}
@@ -70,18 +72,17 @@ async def test_clone_sounds_like_owner(enrolled, client, engine):
 
 
 async def test_unsupported_language_rejected(enrolled, client):
-    if not _up(ENGINES["chatterbox-turbo"]):
-        pytest.skip("chatterbox worker not running")
+    if not _up(ENGINES["zipvoice"]):
+        pytest.skip("zipvoice worker not running")
     h, p, _ = enrolled
     r = await client.post("/tts/synthesize", headers=h, json={
-        "profile_id": p["id"], "text": "Bonjour", "engine": "chatterbox-turbo", "language": "fr"},
+        "profile_id": p["id"], "text": "Bonjour", "engine": "zipvoice", "language": "fr"},
         timeout=600)
     assert r.status_code == 422
 
 
 async def test_worker_down_returns_503(enrolled, client, monkeypatch):
     h, p, _ = enrolled
-    from app.core.config import get_settings
     monkeypatch.setattr(get_settings(), "tts_workers", {"qwen3-tts": "http://localhost:9"})
     r = await client.post("/tts/synthesize", headers=h,
                           json={"profile_id": p["id"], "text": "hi", "engine": "qwen3-tts"})

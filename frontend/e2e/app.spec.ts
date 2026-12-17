@@ -107,24 +107,23 @@ test("knowledge base: upload, re-upload unchanged, search, keep", async () => {
 test("voice studio generates a labelled clip and saves a rating", async () => {
   await nav("Voice studio")
   await pick("Voice profile", /E2E voice/)
-  await pick("Engine", /Chatterbox/)
+  await pick("Engine", /ZipVoice/)
   await lbl("Text to speak").fill("This is a short test of my cloned voice.")
   await page.getByRole("button", { name: "Generate" }).click()
-  await expect(lbl("chatterbox-turbo output").filter({ visible: true })).toBeVisible({ timeout: 150_000 })
+  await expect(lbl("zipvoice output").filter({ visible: true })).toBeVisible({ timeout: 150_000 })
   await expect(txt("Real-time factor")).toBeVisible()
   await page.getByRole("button", { name: "Save rating" }).click()
   await expect(page.getByRole("button", { name: "Rated" })).toBeVisible()
   await expect(page.getByRole("link", { name: /Download \(labelled AI-generated\)/ })).toBeVisible()
 })
 
-test("comparison lab runs every running engine", async () => {
+test("comparison lab runs every engine", async () => {
   test.setTimeout(400_000)
   await nav("Comparison lab")
   await pick("Voice profile", /E2E voice/)
   await lbl("Sentence to compare").fill("Quick comparison.")
   await page.getByRole("button", { name: "Compare engines" }).click()
-  // the default setup runs Chatterbox only; Qwen3-TTS is the optional `qwen3` profile
-  await expect(lbl("chatterbox-turbo output").filter({ visible: true })).toBeVisible({ timeout: 300_000 })
+  await expect(lbl("zipvoice output").filter({ visible: true })).toBeVisible({ timeout: 300_000 })
 })
 
 async function liveSession(opts: { mic: boolean }) {
@@ -150,7 +149,7 @@ test("live agent: typed question answered from the knowledge base, all controls"
   await page.getByRole("button", { name: "Ask" }).click()
   await expect(tid("question")).toContainText("Where did you work")
   await expect(tid("answer")).toContainText(/Sources:/, { timeout: 60_000 })
-  await expect(tid("metrics")).toContainText(/gpt-oss|ollama/)
+  await expect(tid("metrics")).toContainText(/local:/)
   await expect(tid("transcript")).toContainText("agent")
 
   await page.getByRole("button", { name: "Pause" }).click()
@@ -180,7 +179,6 @@ test("live agent speaks an approved meeting answer in the cloned voice", async (
   await pick("Mode", /approve/i)
   await pick("Answer style", "short")
   await pick("Voice profile", /E2E voice/)
-  await pick("Voice engine", /Chatterbox/)
   await liveSession({ mic: false })
   await lbl("Type a question").fill("What is a hash map? Answer in one sentence.")
   await page.getByRole("button", { name: "Ask" }).click()
@@ -230,14 +228,14 @@ test("benchmarks show objective scores, latency and ratings", async () => {
   await nav("Benchmarks")
   await expect(txt("Similarity to real voice (ECAPA) ↑")).toBeVisible()
   await expect(txt(/question to first token/)).toBeVisible()
-  await expect(page.getByRole("cell", { name: "chatterbox-turbo", exact: true })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "zipvoice", exact: true })).toBeVisible()
 })
 
 test("cost analytics shows metered usage", async () => {
   await nav("Cost analytics")
-  await expect(txt(/gpt-oss|qwen2\.5/).first()).toBeVisible()
+  await expect(txt(/local:/).first()).toBeVisible()
   await pick("Period", "7 days")
-  await expect(txt(/gpt-oss|qwen2\.5/).first()).toBeVisible()
+  await expect(txt(/local:/).first()).toBeVisible()
 })
 
 test("settings save spending limits", async () => {

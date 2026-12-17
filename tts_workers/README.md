@@ -1,4 +1,7 @@
 # TTS workers
+The app uses `zipvoice_worker.py` (CPU, started by `docker compose up`). The two engines below are optional
+extras that need 8 GB or more of memory for Docker; add them to `VT_TTS_WORKERS` to use them.
+
 Each engine runs in its own environment because their PyTorch/transformers pins conflict.
 
 ```bash

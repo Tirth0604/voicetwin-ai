@@ -9,6 +9,10 @@ os.environ.setdefault("VT_ENV", "test")
 os.environ.setdefault("VT_REDIS_URL", "redis://localhost:6379/15")
 os.environ.setdefault("VT_JWT_SECRET", "test-jwt-secret-0123456789abcdef-0123456789")
 os.environ.setdefault("VT_MASTER_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
+# tests marked needs_groq check the opt-in cloud route and its accounting
+os.environ.setdefault("VT_LLM_SIMPLE", "groq:openai/gpt-oss-20b")
+os.environ.setdefault("VT_LLM_COMPLEX", "groq:openai/gpt-oss-120b")
+os.environ.setdefault("VT_LLM_FALLBACKS", '["groq:openai/gpt-oss-20b", "local"]')
 
 import httpx
 import pytest

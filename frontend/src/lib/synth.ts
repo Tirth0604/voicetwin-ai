@@ -18,18 +18,23 @@ export async function synthesize(profileId: string, text: string, engine?: strin
   }
 }
 
-export const ENGINES = [
-  { value: "chatterbox-turbo", label: "Chatterbox Turbo (runs on CPU)" },
-  { value: "qwen3-tts", label: "Qwen3-TTS (optional, needs more RAM)" },
-]
+export type Engine = { engine: string; loaded?: boolean; device?: string; error?: string }
 
-/** Engines whose worker is running right now (all of them until the first check answers). */
-export function useEngines() {
-  const q = useQuery({
-    queryKey: ["engines"],
-    queryFn: () => api<{ engine: string; available: boolean }[]>("/tts/engines"),
-    refetchInterval: 30_000,
-  })
-  const up = new Set(q.data?.filter((e) => e.available).map((e) => e.engine))
-  return q.data ? ENGINES.filter((e) => up.has(e.value)) : ENGINES
+const LABELS: Record<string, string> = {
+  zipvoice: "ZipVoice (runs on CPU)",
+  "qwen3-tts": "Qwen3-TTS",
+  "chatterbox-turbo": "Chatterbox Turbo",
 }
+
+export function useEngines() {
+  return useQuery({
+    queryKey: ["engines"],
+    queryFn: () => api<Engine[]>("/tts/engines"),
+    // an engine that is still loading its model shows up without a page reload
+    refetchInterval: (q) => (q.state.data?.every((e) => e.loaded) ? false : 5000),
+  })
+}
+
+/** Only engines that can speak right now, as Choice items. */
+export const engineItems = (engines?: Engine[]) =>
+  (engines ?? []).filter((e) => e.loaded).map((e) => ({ value: e.engine, label: LABELS[e.engine] ?? e.engine }))

@@ -1,10 +1,5 @@
-# docker compose up --build    everything, CPU only, no GPU and no API key needed:
-#                               API, web, voice cloning (Chatterbox), local LLM (Ollama), local Whisper
-# Optional extras:
-#   docker compose --profile qwen3 up   + Qwen3-TTS (better similarity, needs ~8 GB more RAM)
-x-worker-env: &worker-env
-  VT_WORKER_TOKEN: ${VT_WORKER_TOKEN:?set VT_WORKER_TOKEN in .env}
-
+# docker compose up -d --build    everything, on this computer's CPU: website, API, voice cloning,
+#                                 speech recognition and the language model. No GPU, no API keys.
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -30,11 +25,11 @@ services:
       VT_DATABASE_URL: postgresql+asyncpg://voicetwin:${POSTGRES_PASSWORD:-voicetwin}@postgres:5432/voicetwin
       VT_REDIS_URL: redis://redis:6379/0
       VT_STORAGE_DIR: /data/storage
-      VT_TTS_WORKERS: '{"chatterbox-turbo": "http://tts-chatterbox:8101", "qwen3-tts": "http://tts-qwen3:8102"}'
-      VT_HAS_GPU: ${VT_HAS_GPU:-false}
-      VT_OLLAMA_URL: http://ollama:11434/v1
-      VT_OLLAMA_MODEL: ${VT_OLLAMA_MODEL:-qwen2.5:1.5b}
-    ports: ["8000:8000"]
+      VT_TTS_WORKERS: '{"zipvoice": "http://tts:8103"}'
+      VT_LOCAL_LLM_URL: http://llm:8080/v1
+      HF_HUB_DISABLE_XET: "1"  # Xet transfers stuck at 0 bytes on the test PC; plain HTTPS worked
+    # this computer only; also bypasses the WSL localhost relay, which loses connections on Windows
+    ports: ["127.0.0.1:8000:8000", "[::1]:8000:8000"]
     volumes:
       - audiodata:/data/storage
       - models:/cache
@@ -51,39 +46,32 @@ services:
     build:
       context: ./frontend
       args: {NEXT_PUBLIC_API_URL: "${PUBLIC_API_URL:-http://localhost:8000}"}
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000", "[::1]:3000:3000"]
     depends_on: [api]
 
-  tts-chatterbox:
-    build: {context: ./tts_workers, dockerfile: Dockerfile.chatterbox}
-    environment: {<<: *worker-env, VT_DEVICE: cpu}
-    volumes: [models:/cache]
-    restart: unless-stopped
-
-  # local LLM so answers work without a Groq key (Groq is still used first when a key is set)
-  ollama:
-    image: ollama/ollama:latest
-    volumes: [ollama:/root/.ollama]
-    environment: {OLLAMA_KEEP_ALIVE: 24h}
+  tts:
+    build: {context: ./tts_workers, dockerfile: Dockerfile.zipvoice}
+    environment:
+      VT_WORKER_TOKEN: ${VT_WORKER_TOKEN:?set VT_WORKER_TOKEN in .env}
     healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 10s
-    restart: unless-stopped
-  ollama-pull:  # one-shot: downloads the model on first start (~1 GB), then exits
-    image: ollama/ollama:latest
-    environment: {OLLAMA_HOST: "ollama:11434"}
-    entrypoint: ["ollama", "pull", "${VT_OLLAMA_MODEL:-qwen2.5:1.5b}"]
-    depends_on: {ollama: {condition: service_healthy}}
-    restart: on-failure
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8103/health')"]
+      interval: 15s
+      start_period: 30s
 
-  tts-qwen3:
-    profiles: [qwen3]
-    build: {context: ./tts_workers, dockerfile: Dockerfile.qwen3}
-    environment: {<<: *worker-env, VT_DEVICE: cpu}
-    volumes: [models:/cache]
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    # cache-ram 0: the default prompt cache may grow to 8 GB
+    command: ["-hf", "${LOCAL_LLM:-Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M}", "--host", "0.0.0.0", "--port", "8080",
+              "-c", "8192", "-np", "1", "-t", "4", "--cache-ram", "0"]
+    environment: {HF_HOME: /models}
+    volumes: [llm:/models]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      start_period: 600s  # the first start downloads the model (about 1 GB)
 
 volumes:
   pgdata:
   audiodata:
   models:
-  ollama:
+  llm:

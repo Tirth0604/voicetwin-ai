@@ -4,8 +4,8 @@ These are the things this build does not do, or does only partly. Each one is ei
 missing, or measured below the spec.
 
 ## Not measured
-- **GPU performance.** Every number comes from a 4-vCPU container with no GPU. The GPU compose profile
-  builds on the documented CUDA wheels, but nobody has run it on a GPU yet. Real-time voice claims
+- **GPU performance.** Every number comes from a 4-vCPU container with no GPU. The default
+  setup is CPU only. Real-time voice claims
   need `benchmarks/tts_benchmark.py` and `benchmarks/latency_load.py` run on a CUDA machine.
 - **Human ratings.** The studio and comparison lab collect MOS-style ratings, but nobody has rated
   anything yet. Similarity is measured only by a speaker-verification model (ECAPA cosine).
@@ -22,9 +22,11 @@ missing, or measured below the spec.
 - **Optional providers.** There are no Deepgram (STT) or ElevenLabs (TTS) adapters, because
   there were no keys to verify them with. The config field for Deepgram exists, but no adapter
   uses it.
-- **Offline mode with Ollama.** The gateway has an OpenAI-compatible Ollama provider and lists it as
-  a fallback. It was not reachable from the build container, so it has never answered a real
-  request. The voice engines and local Whisper do work offline.
+- **Small local language model.** The default answers come from Qwen2.5 1.5B so that everything fits on
+  an 8 GB PC. It is weaker than the cloud models the older numbers on this page were measured with. Set
+  `LOCAL_LLM` to a bigger GGUF model if you have the memory.
+- **ZipVoice is non-commercial.** Its weights are CC-BY-NC, and unlike Chatterbox it adds no audio
+  watermark. Exported files still carry the "AI-generated" label in their metadata.
 - **Mock interview and meeting extras.** The mock interview page is the live agent with interview
   answer styles. It does not generate questions from a job description and does not score your
   answers. The meeting copilot drafts answers and waits for approval. It does not write meeting

@@ -46,7 +46,14 @@ class SpeechPipeline:
             if not speech:
                 continue
             t = time.perf_counter()
-            wav = await self.synth(speech)
+            try:
+                wav = await self.synth(speech)
+            except Exception:
+                # keep emptying the queue, or feed() would block forever on a full one; the error
+                # reaches the caller through finish()
+                while await self.q.get() is not None:
+                    pass
+                raise
             if self.first_audio_t is None:
                 self.first_audio_t = time.perf_counter()
             self.spoken.append(sentence)

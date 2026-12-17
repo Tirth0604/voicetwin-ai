@@ -2,6 +2,7 @@
 import uuid
 
 from fastapi import HTTPException
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,17 +25,25 @@ async def load_profile(db: AsyncSession, user: User, profile_id: uuid.UUID) -> V
     return p
 
 
-async def synth_for_profile(db: AsyncSession, user: User, profile_id: uuid.UUID,
-                            engine: str | None = None, language: str = "en"):
-    p = await load_profile(db, user, profile_id)
+async def reference_for(db: AsyncSession, user: User,
+                        p: VoiceProfile) -> tuple[str, Reference, VoiceSample]:
+    """(voice key, reference clip, the sample it came from) for a profile's cloned voice."""
     samples = (await db.scalars(select(VoiceSample).where(VoiceSample.profile_id == p.id))).all()
     ref = references.pick(list(samples))
     if ref is None:
         raise HTTPException(409, "Profile has no accepted reference sample yet")
+    wav = store.get(unwrap_data_key(user.wrapped_data_key), ref.processed_key)
+    reference = await run_in_threadpool(references.build, wav)
+    if not reference.text:
+        raise HTTPException(409, "No clear words in the best recording; record another take")
+    return references.voice_key(p.id, p.version, ref), reference, ref
+
+
+async def synth_for_profile(db: AsyncSession, user: User, profile_id: uuid.UUID,
+                            engine: str | None = None, language: str = "en"):
+    p = await load_profile(db, user, profile_id)
+    key, reference, _ = await reference_for(db, user, p)
     provider = get_provider(engine or get_settings().default_tts_engine)
-    reference = Reference(store.get(unwrap_data_key(user.wrapped_data_key), ref.processed_key),
-                          ref.transcript)
-    key = references.voice_key(p.id, p.version, ref)
 
     async def synth(text: str) -> bytes:
         return (await provider.synthesize(key, text, language, reference)).wav

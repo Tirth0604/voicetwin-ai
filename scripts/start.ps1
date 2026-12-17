@@ -10,7 +10,7 @@ if (-not (Test-Path .env)) {
     else { $_ }
   }
   [IO.File]::WriteAllLines((Join-Path (Get-Location) ".env"), $lines)
-  Write-Host "Created .env (add GROQ_API_KEY there for faster answers; it works without one)."
+  Write-Host "Created .env with random secrets."
 }
 docker compose up -d --build
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

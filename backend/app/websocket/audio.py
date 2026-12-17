@@ -94,12 +94,8 @@ async def audio_ws(ws: WebSocket):
                            ai_disclosed=app_mode in ("representative", "meeting"),
                            config={k: data.get(k) for k in ("mode", "profile_id", "engine")})
             if data.get("profile_id"):
-                from app.core.config import get_settings
-                st = get_settings()
-                engine = data.get("engine") or (st.default_tts_engine if st.has_gpu
-                                                else st.live_tts_engine_cpu)
                 synth, prof = await synth_for_profile(db, user, uuid.UUID(data["profile_id"]),
-                                                      engine)
+                                                      data.get("engine"))
                 if app_mode == "representative":
                     from app.security.representative import assert_representative_allowed
                     await assert_representative_allowed(db, user, prof)

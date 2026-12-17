@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { WS, usd } from "@/lib/api"
+import { WS, api, usd } from "@/lib/api"
 import { ChunkPlayer, openMic } from "@/lib/audio"
 import { useAuth } from "@/lib/store"
 
@@ -50,7 +50,6 @@ type Answer = {
 export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: {
   fixedMode?: AppMode; modes?: AppMode[]; defaultAnswerMode?: string
 }) {
-  const token = useAuth((s) => s.access)
   const [appMode, setAppMode] = useState<AppMode>(fixedMode ?? modes?.[0] ?? "practice")
   const [practiceKind, setPracticeKind] = useState("interview")
   const [practiceTopic, setPracticeTopic] = useState("")
@@ -61,8 +60,6 @@ export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: 
   const [style, setStyle] = useState<Record<string, string>>({})
   const [answerMode, setAnswerMode] = useState(defaultAnswerMode)
   const [profile, setProfile] = useState<string | null>(null)
-  const [engine, setEngine] = useState("auto")
-  const [stt, setStt] = useState("local")
   const [ownerName, setOwnerName] = useState("")
   const [useMic, setUseMic] = useState(true)
 
@@ -212,22 +209,34 @@ export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: 
     setConn("connecting")
     setAgentError(null)
     agentReady.current = false
+    try {
+      await api("/auth/me") // refreshes an expired token; the socket itself can't
+    } catch (e) {
+      setConn("off")
+      toast.error((e as Error).message)
+      return
+    }
+    const token = useAuth.getState().access
     const sock = new WebSocket(`${WS}/ws/audio?token=${encodeURIComponent(token ?? "")}`)
     sock.binaryType = "arraybuffer"
     ws.current = sock
     sock.onmessage = (m) => {
+      if (ws.current !== sock) return
       if (m.data instanceof ArrayBuffer) player.current.enqueue(m.data)
       else onEvent(JSON.parse(m.data))
     }
     sock.onclose = (e) => {
+      // an ended session's close event can arrive after the next one started; it must not stop that one
+      if (ws.current !== sock) return
       setConn("off")
       if (e.code === 4401) toast.error("Session expired, sign in again")
       void closeMic()
     }
     sock.onopen = async () => {
+      if (ws.current !== sock) return sock.close()
       sock.send(JSON.stringify({
-        type: "start", agent: true, language: "en", stt, app_mode: appMode, mode: answerMode,
-        profile_id: profile, engine: engine === "auto" ? null : engine, owner_name: ownerName || null,
+        type: "start", agent: true, language: "en", app_mode: appMode, mode: answerMode,
+        profile_id: profile, owner_name: ownerName || null,
         practice_kind: practiceKind, practice_topic: practiceTopic,
       }))
       setConn("live")
@@ -484,19 +493,6 @@ export function LiveAgent({ fixedMode, modes, defaultAnswerMode = "standard" }: 
             </Field>
             <Field label="Voice (optional)">
               <ProfilePicker value={profile} onChange={setProfile} className="w-full" />
-            </Field>
-            <Field label="Voice engine">
-              <Choice label="Voice engine" className="w-full" value={engine} onChange={setEngine} items={[
-                { value: "auto", label: "Auto (hardware aware)" },
-                { value: "chatterbox-turbo", label: "Chatterbox Turbo" },
-                { value: "qwen3-tts", label: "Qwen3-TTS" },
-              ]} />
-            </Field>
-            <Field label="Speech recognition">
-              <Choice label="Speech recognition" className="w-full" value={stt} onChange={setStt} items={[
-                { value: "local", label: "faster-whisper (local)" },
-                { value: "groq", label: "Groq Whisper (cloud, needs key)" },
-              ]} />
             </Field>
             <Field label="Your name">
               <Input aria-label="Your name" value={ownerName} placeholder="Used in prompts and disclosure" onChange={(e) => setOwnerName(e.target.value)} />
